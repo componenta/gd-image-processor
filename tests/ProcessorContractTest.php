@@ -27,3 +27,10 @@ test('GD rejects foreign encoding configuration even for its own target format',
     expect(fn() => (new GdProcessor())->process('unused', $options))
         ->toThrow(ImageProcessingException::class, 'Encoding options are not supported');
 });
+
+test('source JPEG aliases resolve to the canonical native capability', function (): void {
+    $processor = new GdProcessor();
+    $expected = $processor->supports('image/jpeg', 'image/png');
+    expect($processor->supports(' IMAGE/JPG ', 'image/png'))->toBe($expected);
+    expect($processor->supports('image/pjpeg', 'image/png'))->toBe($expected);
+});

@@ -25,7 +25,7 @@ jobs:
       - uses: actions/checkout@v7
         with:
           repository: componenta/image-processing
-          ref: 143c4936d66c2e3100f736a6b131fe8574cfd4c9
+          ref: 9409be820da83ff2df9bc4ea07b8f1b1d904afde
           path: .integration-image-processing
       - name: Use the unpublished contract as a local package
         run: |
