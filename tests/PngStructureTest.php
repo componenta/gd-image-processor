@@ -66,3 +66,53 @@ test('PNG preserves support for valid data with bytes after the completed image'
     $output = (new GdProcessor())->process($raw, new ImageProcessingOptions(new GdEncodingOptions('image/png', compressionLevel: 6), ['image/png']));
     expect(getimagesizefromstring($output)['mime'])->toBe('image/png');
 });
+
+
+test('PNG rejects ambiguous palette and transparency metadata before native decoding', function (string $kind, string $message): void {
+    // Independent RGB PNG with two distinct pixels and valid CRCs.
+    $head = "\x89PNG\r\n\x1a\n" . processingPngChunk('IHDR', pack('N2C5', 2, 1, 8, 2, 0, 0, 0));
+    $palette = processingPngChunk('PLTE', "\xff\0\0\0\xff\0");
+    $transparent = processingPngChunk('tRNS', pack('n3', 255, 0, 0));
+    $otherKey = processingPngChunk('tRNS', pack('n3', 0, 255, 0));
+    $compressed = gzcompress("\0\xff\0\0\0\xff\0");
+    $data = processingPngChunk('IDAT', $compressed);
+    $note = processingPngChunk('tEXt', "note\0valid");
+    $iend = processingPngChunk('IEND', '');
+    $chunks = match ($kind) {
+        'duplicate palette' => $palette . $palette . $data,
+        'duplicate transparency' => $transparent . $otherKey . $data,
+        'late palette' => $data . $palette,
+        'late transparency' => $data . $transparent,
+        'palette after transparency' => $transparent . $palette . $data,
+        'interrupted IDAT' => processingPngChunk('IDAT', substr($compressed, 0, 4)) . $note
+            . processingPngChunk('IDAT', substr($compressed, 4)),
+    };
+    $source = $head . $chunks . $iend;
+    expect(fn() => \Componenta\Image\Gd\Internal\PngStructure::assertSupported($source, true))
+        ->toThrow(ImageProcessingException::class, $message);
+    expect(fn() => (new GdProcessor())->process($source, new ImageProcessingOptions('image/png', ['image/png'])))
+        ->toThrow(ImageProcessingException::class, $message);
+})->with([
+    ['duplicate palette', 'Invalid or duplicate PNG palette chunk'],
+    ['duplicate transparency', 'Invalid or duplicate PNG transparency chunk'],
+    ['late palette', 'Invalid or duplicate PNG palette chunk'],
+    ['late transparency', 'Invalid or duplicate PNG transparency chunk'],
+    ['palette after transparency', 'Invalid or duplicate PNG palette chunk'],
+    ['interrupted IDAT', 'Invalid PNG image data order'],
+]);
+
+test('PNG accepts adjacent split image data and optional RGB palette followed by transparency', function (): void {
+    $source = "\x89PNG\r\n\x1a\n" . processingPngChunk('IHDR', pack('N2C5', 2, 1, 8, 2, 0, 0, 0))
+        . processingPngChunk('PLTE', "\xff\0\0\0\xff\0")
+        . processingPngChunk('tRNS', pack('n3', 255, 0, 0));
+    $data = gzcompress("\0\xff\0\0\0\xff\0");
+    $source .= processingPngChunk('IDAT', substr($data, 0, 4))
+        . processingPngChunk('IDAT', substr($data, 4))
+        . processingPngChunk('tEXt', "note\0valid")
+        . processingPngChunk('IEND', '');
+    $result = (new GdProcessor())->process($source, new ImageProcessingOptions('image/png', ['image/png']));
+    $image = imagecreatefromstring($result);
+    expect($image)->toBeInstanceOf(GdImage::class);
+    expect(imagecolorat($image, 0, 0))->toBe(imagecolortransparent($image));
+    expect(imagecolorat($image, 1, 0))->toBe(0x00ff00);
+});

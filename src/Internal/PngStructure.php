@@ -22,7 +22,10 @@ final class PngStructure
         }
 
         $bitDepth = ord($raw[24]);
+        $colorType = ord($raw[25]);
         $hasData = false;
+        $dataEnded = false;
+        $hasPalette = false;
         $hasColorKey = false;
         for ($offset = 33; $offset <= $size - 12;) {
             $length = unpack('Nlength', $raw, $offset)['length'] ?? null;
@@ -38,9 +41,23 @@ final class PngStructure
             if ($type === 'IHDR') {
                 throw new ImageProcessingException('Duplicate PNG image header.');
             }
+            if ($hasData && $type !== 'IDAT') {
+                $dataEnded = true;
+            }
             if ($type === 'IDAT') {
+                if ($dataEnded || ($colorType === 3 && !$hasPalette)) {
+                    throw new ImageProcessingException('Invalid PNG image data order.');
+                }
                 $hasData = true;
+            } elseif ($type === 'PLTE') {
+                if ($hasPalette || $hasData || $hasColorKey || $colorType === 0 || $colorType === 4) {
+                    throw new ImageProcessingException('Invalid or duplicate PNG palette chunk.');
+                }
+                $hasPalette = true;
             } elseif ($type === 'tRNS') {
+                if ($hasColorKey || $hasData || ($colorType === 3 && !$hasPalette) || $colorType === 4 || $colorType === 6) {
+                    throw new ImageProcessingException('Invalid or duplicate PNG transparency chunk.');
+                }
                 $hasColorKey = true;
             } elseif ($type === 'IEND') {
                 if ($length !== 0 || !$hasData) {
@@ -57,7 +74,7 @@ final class PngStructure
 
                 // As with JPEG and WebP, bytes outside the image envelope do not
                 // participate in re-encoding. CRCs and pixels remain libpng's job.
-                return $raw[25] === "\x02" && !$hasColorKey;
+                return $colorType === 2 && !$hasColorKey;
             }
             $offset += $length + 12;
         }

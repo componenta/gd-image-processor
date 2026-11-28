@@ -64,3 +64,5 @@ $result = $processor->process($bytes, new ImageProcessingOptions(
 `composer check` — Pest и PHPStan; `composer bench` — PHPBench. CI рассчитан на PHP 8.4 и 8.5.
 
 Лицензия MIT.
+
+Повторные и расположенные в недопустимом порядке блоки палитры и прозрачности PNG, а также прерванная последовательность блоков IDAT отклоняются до декодирования.
