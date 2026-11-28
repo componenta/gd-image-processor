@@ -71,3 +71,28 @@ test('truecolor Windows V4/V5 BMP is unaffected by indexed palette restriction',
     expect($decoded)->toBeInstanceOf(GdImage::class);
     expect(imagecolorat($decoded, 4, 1))->toBe(0x332211);
 })->with([108, 124]);
+
+
+test('legacy OS/2 core and extended BMP headers retain their native palette layout', function (int $header): void {
+    $palette = "\x11\x22\x33" . "\0\0\xff" . "\0\xff\0" . "\xff\0\0";
+    $row = "\x12\x32\x10\0";
+    if ($header === 12) {
+        // CORE has a complete 16-entry, three-byte palette and no size field.
+        $palette .= str_repeat("\0", 36);
+        $offset = 26 + strlen($palette);
+        $raw = 'BM' . pack('VvvV', $offset + 8, 0, 0, $offset)
+            . pack('Vv4', 12, 5, 2, 1, 4) . $palette . $row . $row;
+    } else {
+        $raw = bmpStructureFixture(4, 64, 2, $row . $row);
+    }
+    $output = (new GdProcessor())->process($raw, new ImageProcessingOptions('image/png', ['image/bmp']));
+    $decoded = imagecreatefromstring($output);
+    expect($decoded)->toBeInstanceOf(GdImage::class);
+    expect([imagesx($decoded), imagesy($decoded)])->toBe([5, 2]);
+    foreach ([1, 2, 3, 2, 1] as $x => $index) {
+        $color = imagecolorsforindex($decoded, imagecolorat($decoded, $x, 1));
+        expect([$color['red'], $color['green'], $color['blue']])->toBe(
+            [[51, 34, 17], [255, 0, 0], [0, 255, 0], [0, 0, 255]][$index],
+        );
+    }
+})->with([12, 64]);

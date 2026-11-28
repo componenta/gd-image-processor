@@ -214,6 +214,7 @@ final class BmpStructure
                 8 => $value < $colorCount,
                 4 => ($value >> 4) < $colorCount && ($value & 15) < $colorCount,
                 1 => $value === 0, // a short one-bit palette has only index zero
+                default => throw new \LogicException('Unexpected indexed BMP bit depth.'),
             };
             if ($valid) {
                 $allowed .= chr($value);
