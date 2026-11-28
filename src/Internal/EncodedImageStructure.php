@@ -28,7 +28,7 @@ final class EncodedImageStructure
                 }
                 return;
             case GdImageFormat::Webp:
-                if (strlen($raw) < 12 || unpack('Vsize', $raw, 4)['size'] !== strlen($raw) - 8) {
+                if (strlen($raw) < 12 || (unpack('Vsize', $raw, 4)['size'] ?? null) !== strlen($raw) - 8) {
                     throw new ImageProcessingException('Encoded WebP does not match its declared size.');
                 }
                 WebpStructure::assertStatic($raw);
