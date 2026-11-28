@@ -15,6 +15,9 @@ final class GdDecoder
     /** @throws ImageProcessingException */
     public static function decode(string $raw, SourceImageInfo $source): GdImage
     {
+        if ($source->format === GdImageFormat::Bmp) {
+            $raw = BmpStructure::prepareForDecode($raw);
+        }
         $image = NativeOperation::run(static fn() => imagecreatefromstring($raw));
         if (!$image instanceof GdImage) {
             throw new ImageProcessingException('Failed to decode image.');

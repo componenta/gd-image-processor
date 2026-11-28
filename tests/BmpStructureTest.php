@@ -15,7 +15,7 @@ function bmpStructureFixture(int $depth, int $headerSize, int $height, string $p
     return 'BM' . pack('VvvV', $fileSize ?? $offset + strlen($pixels), 0, 0, $offset) . $header . $palette . $pixels;
 }
 
-test('BMP rejects top-down RLE and indexed V4/V5 palettes before native decoding', function (int $depth, int $header, int $height, int $compression, string $message): void {
+test('BMP rejects top-down RLE before native decoding', function (int $depth, int $header, int $height, int $compression, string $message): void {
     $source = bmpStructureFixture($depth, $header, $height, "\x05\x11\0\x01", $compression);
     expect(getimagesizefromstring($source)['mime'])->toBe('image/bmp');
     expect(fn() => (new GdProcessor())->process($source, new ImageProcessingOptions('image/png', ['image/bmp'])))
@@ -23,10 +23,6 @@ test('BMP rejects top-down RLE and indexed V4/V5 palettes before native decoding
 })->with([
     [4, 40, -2, 2, 'Invalid BMP RLE header'],
     [8, 40, -2, 1, 'Invalid BMP RLE header'],
-    [4, 108, 2, 2, 'Indexed BMP with a Windows V4/V5 header'],
-    [8, 124, 2, 1, 'Indexed BMP with a Windows V4/V5 header'],
-    [4, 108, 2, 0, 'Indexed BMP with a Windows V4/V5 header'],
-    [8, 124, 2, 0, 'Indexed BMP with a Windows V4/V5 header'],
 ]);
 
 test('uncompressed short palettes reject invalid indices and ignore row padding', function (int $depth, int $colors, string $valid, string $invalid): void {
@@ -118,3 +114,46 @@ test('GD-style uncompressed BMP size fields omit padding but the complete physic
             ->toThrow(ImageProcessingException::class, 'Truncated BMP pixel data');
     }
 })->with([8, 24]);
+
+
+test('indexed Windows V4/V5 BMP retains its actual palette rather than header color masks', function (int $header, int $depth, bool $rle): void {
+    $row = $depth === 4 ? "\x12\x32\x10\0" : "\x01\x02\x03\x02\x01\0\0\0";
+    $literal = $depth === 4 ? "\x12\x32\x10\0" : "\x01\x02\x03\x02\x01\0";
+    $pixels = $rle ? str_repeat("\0\x05" . $literal . "\0\0", 2) . "\0\x01" : $row . $row;
+    $compression = $rle ? ($depth === 4 ? 2 : 1) : 0;
+    $raw = bmpStructureFixture($depth, $header, 2, $pixels, $compression);
+    // Nonzero extra DIB metadata must not be interpreted as a palette.
+    $raw = substr_replace($raw, str_repeat("\x99\x88\x77\0", 4), 54, 16);
+    $expected = bmpStructureFixture($depth, 40, 2, $pixels, $compression);
+    $processor = new GdProcessor();
+    $options = new ImageProcessingOptions('image/png', ['image/bmp']);
+    $output = $processor->process($raw, $options);
+    expect($output)->toBe($processor->process($expected, $options));
+    $decoded = imagecreatefromstring($output);
+    expect($decoded)->toBeInstanceOf(GdImage::class);
+    foreach ([1, 2, 3, 2, 1] as $x => $index) {
+        $color = imagecolorsforindex($decoded, imagecolorat($decoded, $x, 1));
+        expect([$color['red'], $color['green'], $color['blue']])->toBe(
+            [[51, 34, 17], [255, 0, 0], [0, 255, 0], [0, 0, 255]][$index],
+        );
+    }
+
+    // An invalid offset into the extended header must not become valid
+    // after removing that metadata for the native reader.
+    $invalid = substr_replace($raw, pack('V', 54), 10, 4);
+    expect(fn() => $processor->process($invalid, $options))
+        ->toThrow(ImageProcessingException::class, 'Invalid BMP pixel offset');
+})->with([108, 124])->with([4, 8])->with([false, true]);
+
+test('indexed extended BMP preserves a nonzero palette gap and unspecified file size', function (): void {
+    $row = "\x01\x02\x03\x02\x01\0\0\0";
+    $raw = bmpStructureFixture(8, 124, 2, $row . $row, fileSize: 0);
+    $offset = 14 + 124 + 16;
+    $raw = substr_replace($raw, 'metadata-gap', $offset, 0);
+    $raw = substr_replace($raw, pack('V', $offset + strlen('metadata-gap')), 10, 4);
+    $processor = new GdProcessor();
+    $options = new ImageProcessingOptions('image/png', ['image/bmp']);
+    expect($processor->process($raw, $options))->toBe(
+        $processor->process(bmpStructureFixture(8, 40, 2, $row . $row), $options),
+    );
+});

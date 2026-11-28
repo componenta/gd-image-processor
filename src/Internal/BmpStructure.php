@@ -44,10 +44,9 @@ final class BmpStructure
             || self::uint32($raw, 22) > 0x7fffffff)) {
             throw new ImageProcessingException('Invalid BMP RLE header.');
         }
-        if ($depth <= 8 && ($headerSize === 108 || $headerSize === 124)) {
-            // GD 2.3.x reads indexed V4/V5 palettes immediately after the
-            // first 40 DIB bytes, interpreting color masks as palette entries.
-            throw new ImageProcessingException('Indexed BMP with a Windows V4/V5 header is not supported by GD.');
+
+        if ($depth <= 8 && ($headerSize === 108 || $headerSize === 124) && !$rle && $compression !== 0) {
+            throw new ImageProcessingException('Unsupported indexed BMP compression.');
         }
 
         $offset = self::uint32($raw, 10);
@@ -88,6 +87,34 @@ final class BmpStructure
         }
         // Other compression schemes remain subject to native codec support.
         return false;
+    }
+
+    /**
+     * Prepare a native-compatible view of an already validated BMP.
+     * GD 2.3.x reads indexed V4/V5 palettes at the end of the first 40
+     * DIB bytes. Remove only the additional DIB metadata, which GD does not
+     * preserve anyway. Palette, gap, raster and trailing data remain intact.
+     */
+    public static function prepareForDecode(string $raw): string
+    {
+        $headerSize = self::uint32($raw, 14);
+        if ($headerSize !== 108 && $headerSize !== 124) {
+            return $raw;
+        }
+        $depth = unpack('vdepth', $raw, 28)['depth'] ?? null;
+        if (!is_int($depth) || $depth > 8 || !in_array(self::uint32($raw, 30), [0, 1, 2], true)) {
+            return $raw;
+        }
+
+        $removed = $headerSize - 40;
+        $fileSize = self::uint32($raw, 2);
+        $pixelOffset = self::uint32($raw, 10);
+        return substr($raw, 0, 2)
+            . pack('V', $fileSize === 0 ? 0 : $fileSize - $removed)
+            . substr($raw, 6, 4)
+            . pack('V2', $pixelOffset - $removed, 40)
+            . substr($raw, 18, 36)
+            . substr($raw, 14 + $headerSize);
     }
 
     /** @throws ImageProcessingException */
