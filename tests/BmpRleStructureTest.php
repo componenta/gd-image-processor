@@ -1,0 +1,87 @@
+<?php
+
+declare(strict_types=1);
+
+use Componenta\Image\Gd\GdProcessor;
+use Componenta\Image\Processing\Exception\ImageProcessingException;
+use Componenta\Image\Processing\ImageProcessingOptions;
+
+function bmpRleFixture(int $depth, string $packets, ?int $declaredDataSize = null, ?int $declaredFileSize = null): string
+{
+    $palette = "\0\0\0\0" . "\0\0\xff\0" . "\0\xff\0\0" . "\xff\0\0\0";
+    $offset = 54 + strlen($palette);
+    return 'BM' . pack('VvvV', $declaredFileSize ?? $offset + strlen($packets), 0, 0, $offset)
+        . pack('V3v2V6', 40, 5, 2, 1, $depth, $depth === 8 ? 1 : 2,
+            $declaredDataSize ?? strlen($packets), 0, 0, 4, 0)
+        . $palette . $packets;
+}
+
+test('BMP RLE rejects clipped runs and incomplete command streams', function (int $depth, string $kind, string $message): void {
+    $processor = new GdProcessor();
+    if (!$processor->supports('image/bmp', 'image/png')) {
+        $this->markTestSkipped('Native BMP decoding unavailable.');
+    }
+    $run = $depth === 8 ? "\x05\x01" : "\x05\x11";
+    $packets = match ($kind) {
+        'missing end marker' => $run . "\0\0" . $run . "\0\0",
+        'clipped run' => "\x06\x11\0\x01",
+        'clipped literal' => "\0\x06" . str_repeat("\x11", $depth === 8 ? 6 : 4) . "\0\x01",
+        'outside delta' => "\0\x02\x06\0\0\x01",
+        'truncated delta' => "\0\x02\x01",
+        'extra row' => $run . "\0\0" . $run . "\0\0" . $run . "\0\x01",
+        'truncated literal' => "\0\x05\x11",
+        'outside declared data' => $run . "\0\x01",
+    };
+    $source = bmpRleFixture($depth, $packets, $kind === 'outside declared data' ? 2 : null);
+    expect(getimagesizefromstring($source)['mime'])->toBe('image/bmp');
+    expect(fn() => $processor->process($source, new ImageProcessingOptions('image/png', ['image/bmp'])))
+        ->toThrow(ImageProcessingException::class, $message);
+})->with([4, 8])->with([
+    ['missing end marker', 'missing its end marker'],
+    ['clipped run', 'run exceeds image width'],
+    ['clipped literal', 'run exceeds image width'],
+    ['outside delta', 'delta exceeds image dimensions'],
+    ['truncated delta', 'Truncated BMP RLE delta'],
+    ['extra row', 'extends beyond the image'],
+    ['truncated literal', 'Truncated BMP RLE literal run'],
+    ['outside declared data', 'missing its end marker'],
+]);
+
+test('BMP RLE accepts valid literal packets, row endings and sparse deltas', function (int $depth): void {
+    $processor = new GdProcessor();
+    if (!$processor->supports('image/bmp', 'image/png')) {
+        $this->markTestSkipped('Native BMP decoding unavailable.');
+    }
+    // Bottom row: red, green, blue, green, red. Top row: two skipped
+    // palette-zero pixels, then three red pixels.
+    $literal = $depth === 8 ? "\x01\x02\x03\x02\x01\0" : "\x12\x32\x10\0";
+    $run = $depth === 8 ? "\x03\x01" : "\x03\x11";
+    $source = bmpRleFixture($depth, "\0\x05" . $literal . "\0\0\0\x02\x02\0" . $run . "\0\0\0\x01");
+    $output = $processor->process($source, new ImageProcessingOptions('image/png', ['image/bmp']));
+    $image = imagecreatefromstring($output);
+    expect($image)->toBeInstanceOf(GdImage::class);
+    expect([imagesx($image), imagesy($image)])->toBe([5, 2]);
+    foreach ([[0, 0, 1, 1, 1], [1, 2, 3, 2, 1]] as $y => $row) {
+        foreach ($row as $x => $index) {
+            $color = imagecolorsforindex($image, imagecolorat($image, $x, $y));
+            expect([$color['red'], $color['green'], $color['blue']])->toBe(
+                [[0, 0, 0], [255, 0, 0], [0, 255, 0], [0, 0, 255]][$index],
+            );
+        }
+    }
+})->with([4, 8]);
+
+test('BMP RLE honors declared bounds and permits trailing bytes after EOB', function (int $depth): void {
+    $processor = new GdProcessor();
+    if (!$processor->supports('image/bmp', 'image/png')) {
+        $this->markTestSkipped('Native BMP decoding unavailable.');
+    }
+    $run = $depth === 8 ? "\x05\x01" : "\x05\x11";
+    $raw = bmpRleFixture($depth, $run . "\0\x01");
+    $options = new ImageProcessingOptions('image/png', ['image/bmp']);
+    expect($processor->process($raw . 'trailing data', $options))->toBe($processor->process($raw, $options));
+    expect(fn() => $processor->process(bmpRleFixture($depth, $run . "\0\x01", 100), $options))
+        ->toThrow(ImageProcessingException::class, 'Truncated BMP RLE data');
+    expect(fn() => $processor->process(bmpRleFixture($depth, $run . "\0\x01", null, 1000), $options))
+        ->toThrow(ImageProcessingException::class, 'Invalid BMP RLE file size');
+})->with([4, 8]);

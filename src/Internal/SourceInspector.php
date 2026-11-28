@@ -46,7 +46,7 @@ final class SourceInspector
             GdImageFormat::Png => null,
             GdImageFormat::Webp => WebpStructure::assertStatic($raw),
             GdImageFormat::Avif => AvifStructure::assertSupported($raw),
-            GdImageFormat::Bmp => null,
+            GdImageFormat::Bmp => BmpRleStructure::assertComplete($raw, $width, $height),
         };
 
         $orientation = $signature === GdImageFormat::Jpeg
