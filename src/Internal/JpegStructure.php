@@ -14,10 +14,11 @@ final class JpegStructure
     /**
      * Verify that the outer JPEG stream reaches EOI after a scan. Segment
      * payloads (including EXIF thumbnails) may contain arbitrary marker bytes.
+     * Extract the sole EXIF TIFF payload before the first scan in the same pass.
      * This is a structural check, not a full entropy/metadata validator.
+     * @throws ImageProcessingException
      */
-    /** @throws ImageProcessingException */
-    public static function assertComplete(string $raw): void
+    public static function inspect(string $raw): ?string
     {
         $size = strlen($raw);
         if (!str_starts_with($raw, "\xff\xd8")) {
@@ -27,6 +28,8 @@ final class JpegStructure
         $offset = 2;
         $inScan = false;
         $hasScan = false;
+        $tiff = null;
+        $duplicateExif = false;
         while ($offset < $size) {
             if ($inScan) {
                 // Skip compressed bytes in native code rather than walking pixels.
@@ -50,7 +53,10 @@ final class JpegStructure
             }
             if ($marker === 0xd9) {
                 if ($hasScan) {
-                    return;
+                    if ($duplicateExif) {
+                        throw new ImageProcessingException('Duplicate JPEG EXIF attribute segment.');
+                    }
+                    return $tiff;
                 }
                 throw new ImageProcessingException('JPEG end marker precedes image data.');
             }
@@ -66,6 +72,16 @@ final class JpegStructure
             $length = ord($raw[$offset]) * 256 + ord($raw[$offset + 1]);
             if ($length < 2 || $length > $size - $offset) {
                 throw new ImageProcessingException('Invalid JPEG segment length.');
+            }
+            if (!$hasScan && $marker === 0xe1 && $length >= 8
+                && substr($raw, $offset + 2, 6) === "Exif\0\0") {
+                // Only a real EXIF APP1 before the first scan defines IFD0.
+                // Preserve framing-error precedence and bound the retained TIFF.
+                if ($tiff === null) {
+                    $tiff = substr($raw, $offset + 8, $length - 8);
+                } else {
+                    $duplicateExif = true;
+                }
             }
             $offset += $length;
 

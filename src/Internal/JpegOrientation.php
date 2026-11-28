@@ -12,14 +12,8 @@ final class JpegOrientation
     private function __construct() {}
 
     /** @throws ImageProcessingException */
-    public static function read(string $raw): int
+    public static function readTiff(string $tiff): int
     {
-        // Only an APP1 marker in the JPEG header can declare EXIF orientation.
-        $tiff = self::exifPayload($raw);
-        if ($tiff === null) {
-            return 1;
-        }
-
         self::assertOrientationTag($tiff);
 
         // The APP1 TIFF payload is at most 65,527 bytes. Parse only that block,
@@ -107,44 +101,4 @@ final class JpegOrientation
         return $value;
     }
 
-    private static function exifPayload(string $raw): ?string
-    {
-        $size = strlen($raw);
-        // Skip SOI, then walk segment lengths without inspecting compressed pixels.
-        $offset = 2;
-        $tiff = null;
-        while ($offset < $size && $raw[$offset] === "\xff") {
-            do {
-                ++$offset;
-            } while ($offset < $size && $raw[$offset] === "\xff");
-            if ($offset >= $size) {
-                break;
-            }
-            $marker = ord($raw[$offset++]);
-            if ($marker === 0xda || $marker === 0xd9) {
-                break;
-            }
-            if ($marker === 0x01 || ($marker >= 0xd0 && $marker <= 0xd7)) {
-                continue;
-            }
-            if ($size - $offset < 2) {
-                break;
-            }
-            $length = ord($raw[$offset]) * 256 + ord($raw[$offset + 1]);
-            if ($length < 2 || $length > $size - $offset) {
-                break;
-            }
-            if ($marker === 0xe1 && $length >= 8 && substr($raw, $offset + 2, 6) === "Exif\0\0") {
-                // APP1 also carries unrelated formats (e.g. XMP). Only a second
-                // actual Exif attribute segment makes orientation ambiguous.
-                if ($tiff !== null) {
-                    throw new ImageProcessingException('Duplicate JPEG EXIF attribute segment.');
-                }
-                $tiff = substr($raw, $offset + 8, $length - 8);
-            }
-            $offset += $length;
-        }
-
-        return $tiff;
-    }
 }

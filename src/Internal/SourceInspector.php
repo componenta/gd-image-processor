@@ -38,23 +38,30 @@ final class SourceInspector
         $height = $info[1];
         GeometryLimits::assertDimensions($width, $height, $limits);
 
-        $opaqueRgbPng = $signature === GdImageFormat::Png
-            ? PngStructure::assertSupported($raw, preserveBitDepth: $target === GdImageFormat::Png)
-            : false;
-        $sparseRleBmp = $signature === GdImageFormat::Bmp
-            ? BmpStructure::assertComplete($raw, $width, $height)
-            : false;
-        match ($signature) {
-            GdImageFormat::Jpeg => JpegStructure::assertComplete($raw),
-            GdImageFormat::Png => null,
-            GdImageFormat::Webp => WebpStructure::assertStatic($raw),
-            GdImageFormat::Avif => AvifStructure::assertSupported($raw),
-            GdImageFormat::Bmp => null,
-        };
+        $opaqueRgbPng = false;
+        $sparseRleBmp = false;
+        $orientation = 1;
+        switch ($signature) {
+            case GdImageFormat::Jpeg:
+                $tiff = JpegStructure::inspect($raw);
+                if ($tiff !== null) {
+                    $orientation = NativeOperation::run(static fn(): int => JpegOrientation::readTiff($tiff));
+                }
+                break;
+            case GdImageFormat::Png:
+                $opaqueRgbPng = PngStructure::assertSupported($raw, preserveBitDepth: $target === GdImageFormat::Png);
+                break;
+            case GdImageFormat::Webp:
+                WebpStructure::assertStatic($raw);
+                break;
+            case GdImageFormat::Avif:
+                AvifStructure::assertSupported($raw);
+                break;
+            case GdImageFormat::Bmp:
+                $sparseRleBmp = BmpStructure::assertComplete($raw, $width, $height);
+                break;
+        }
 
-        $orientation = $signature === GdImageFormat::Jpeg
-            ? NativeOperation::run(static fn(): int => JpegOrientation::read($raw))
-            : 1;
         if ($orientation >= 5 && ($height > $limits->maxWidth || $width > $limits->maxHeight)) {
             throw new ImageProcessingException('Oriented image dimensions exceed configured limits.');
         }
