@@ -21,11 +21,12 @@ final class AvifStructure
     private const int MAX_PROPERTY_COUNT = 0x7fff;
 
     /** @throws ImageProcessingException */
-    public static function assertSupported(string $raw): void
+    public static function assertSupported(string $raw, bool $requireImageData = false): void
     {
         $majorBrand = null;
         $hasMeta = false;
         $hasMovie = false;
+        $hasImageData = false;
         foreach (self::boxes($raw, 0, strlen($raw)) as [$type, $start, $end]) {
             if ($type === 'ftyp') {
                 if ($majorBrand !== null) {
@@ -43,6 +44,8 @@ final class AvifStructure
                         throw new ImageProcessingException('Animated AVIF is not supported.');
                     }
                 }
+            } elseif ($type === 'mdat' && $end > $start) {
+                $hasImageData = true;
             } elseif ($type === 'moov') {
                 $hasMovie = true;
                 // With a generic major brand, libavif's AUTO source can select
@@ -61,7 +64,9 @@ final class AvifStructure
                 $itemProperties = null;
                 $primaryItem = null;
                 foreach (self::boxes($raw, $start + 4, $end) as [$child, $from, $to]) {
-                    if ($child === 'pitm') {
+                    if ($child === 'idat' && $to > $from) {
+                        $hasImageData = true;
+                    } elseif ($child === 'pitm') {
                         if ($primaryItem !== null) {
                             throw new ImageProcessingException('Duplicate AVIF primary item box.');
                         }
@@ -81,6 +86,9 @@ final class AvifStructure
         }
         if ($majorBrand === null) {
             throw new ImageProcessingException('Missing AVIF file type box.');
+        }
+        if ($requireImageData && (!$hasMeta || !$hasImageData)) {
+            throw new ImageProcessingException('Encoded AVIF is missing its metadata or image data.');
         }
         if ($hasMovie && $majorBrand !== 'avif') {
             throw new ImageProcessingException('AVIF movie tracks require an explicit still-image major brand.');

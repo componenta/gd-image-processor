@@ -34,6 +34,7 @@ final class GdEncoder
             || $output[0] !== imagesx($image) || $output[1] !== imagesy($image)) {
             throw new ImageProcessingException('Encoded image header does not match the requested format and dimensions.');
         }
+        EncodedImageStructure::assertComplete($encoded, $target);
         return $encoded;
     }
 }
