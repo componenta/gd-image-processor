@@ -96,3 +96,25 @@ test('legacy OS/2 core and extended BMP headers retain their native palette layo
         );
     }
 })->with([12, 64]);
+
+
+test('GD-style uncompressed BMP size fields omit padding but the complete physical raster is required', function (int $depth): void {
+    $row = $depth === 8 ? "\x01\x02\x03\x02\x01\0\0\0" : str_repeat("\x11\x22\x33", 5) . "\0";
+    $raw = bmpStructureFixture($depth, 40, 2, $row . $row);
+    $offset = $depth === 8 ? 70 : 54;
+    $packedSize = 5 * intdiv($depth, 8) * 2;
+    $legacy = substr_replace($raw, pack('V', $offset + $packedSize), 2, 4);
+    $legacy = substr_replace($legacy, pack('V', $packedSize), 34, 4);
+    $processor = new GdProcessor();
+    $options = new ImageProcessingOptions('image/png', ['image/bmp']);
+    expect($processor->process($legacy, $options))->toBe($processor->process($raw, $options));
+    expect($processor->process($legacy . 'trailing', $options))->toBe($processor->process($raw, $options));
+    foreach ([
+        substr($legacy, 0, -1),
+        substr_replace($legacy, pack('V', $packedSize - 1), 34, 4),
+        substr_replace($legacy, pack('V', $offset + $packedSize - 1), 2, 4),
+    ] as $invalid) {
+        expect(fn() => $processor->process($invalid, $options))
+            ->toThrow(ImageProcessingException::class, 'Truncated BMP pixel data');
+    }
+})->with([8, 24]);

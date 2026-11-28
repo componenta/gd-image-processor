@@ -84,21 +84,31 @@ final class BmpStructure
         }
 
         if ($compression === 0) {
-            self::assertUncompressed($raw, $width, $height, $depth, $offset, $end, $colorCount);
+            self::assertUncompressed($raw, $width, $height, $depth, $offset, $end, $colorCount, $headerSize);
         }
         // Other compression schemes remain subject to native codec support.
         return false;
     }
 
     /** @throws ImageProcessingException */
-    private static function assertUncompressed(string $raw, int $width, int $height, int $depth, int $offset, int $end, int $colorCount): void
+    private static function assertUncompressed(string $raw, int $width, int $height, int $depth, int $offset, int $end, int $colorCount, int $headerSize): void
     {
         if ($width < 1 || $height < 1 || $width > intdiv(PHP_INT_MAX - 31, $depth)) {
             throw new ImageProcessingException('Invalid BMP raster dimensions.');
         }
         $stride = intdiv($width * $depth + 31, 32) * 4;
         if ($height > intdiv($end - $offset, $stride)) {
-            throw new ImageProcessingException('Truncated BMP pixel data.');
+            // GD's BMP encoder writes all row padding, but for uncompressed
+            // 8/24-bit Windows V3 output it omits that padding from both size
+            // fields. Accept only that exact discrepancy and only when the
+            // entire padded raster is physically present.
+            $packedStride = intdiv($width * $depth + 7, 8);
+            if ($headerSize !== 40 || ($depth !== 8 && $depth !== 24) || $packedStride === $stride
+                || $height > intdiv(strlen($raw) - $offset, $stride)
+                || $end - $offset !== $packedStride * $height
+                || self::uint32($raw, 34) !== $packedStride * $height) {
+                throw new ImageProcessingException('Truncated BMP pixel data.');
+            }
         }
         if ($depth > 8 || $colorCount === (1 << $depth)) {
             return;
