@@ -53,13 +53,16 @@ final class GdImagePreparer
     /** @throws ImageProcessingException */
     public static function orientJpeg(GdImage $image, int $orientation): GdImage
     {
+        if ($orientation === 3) {
+            NativeOperation::requireSuccess(static fn() => imageflip($image, IMG_FLIP_BOTH), 'Failed to rotate JPEG orientation.');
+            return $image;
+        }
         if (in_array($orientation, [2, 5, 7], true)) {
             NativeOperation::requireSuccess(static fn() => imageflip($image, IMG_FLIP_HORIZONTAL), 'Failed to mirror JPEG orientation.');
         } elseif ($orientation === 4) {
             NativeOperation::requireSuccess(static fn() => imageflip($image, IMG_FLIP_VERTICAL), 'Failed to mirror JPEG orientation.');
         }
         $angle = match ($orientation) {
-            3 => 180,
             5, 8 => 90,
             6, 7 => -90,
             default => 0,
