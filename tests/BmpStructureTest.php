@@ -157,3 +157,46 @@ test('indexed extended BMP preserves a nonzero palette gap and unspecified file 
         $processor->process(bmpStructureFixture(8, 40, 2, $row . $row), $options),
     );
 });
+
+
+test('extended BMP header adaptation preserves one-bit rows and both uncompressed row orders', function (int $header, int $depth, int $height): void {
+    $row = match ($depth) {
+        1 => "\xa8\0\0\0",
+        4 => "\x12\x32\x10\0",
+        8 => "\x01\x02\x03\x02\x01\0\0\0",
+    };
+    $otherRow = match ($depth) {
+        1 => "\x50\0\0\0",
+        4 => "\x23\x13\x20\0",
+        8 => "\x02\x03\x01\x03\x02\0\0\0",
+    };
+    $colors = $depth === 1 ? 2 : 4;
+    $raw = bmpStructureFixture($depth, $header, $height, $row . $otherRow, colors: $colors);
+    $raw = substr_replace($raw, str_repeat("\x89\xab\xcd\0", 4), 54, 16);
+    $expected = bmpStructureFixture($depth, 40, $height, $row . $otherRow, colors: $colors);
+    $processor = new GdProcessor();
+    $options = new ImageProcessingOptions('image/png', ['image/bmp']);
+    expect(\Componenta\Image\Gd\Internal\BmpStructure::prepareForDecode($raw))->toBe($expected);
+    expect($processor->process($raw, $options))->toBe($processor->process($expected, $options));
+    $decoded = imagecreatefromstring($processor->process($raw, $options));
+    expect($decoded)->toBeInstanceOf(GdImage::class);
+    expect([imagesx($decoded), imagesy($decoded)])->toBe([5, 2]);
+    // Distinct first pixels make accidental vertical inversion observable.
+    $upper = imagecolorsforindex($decoded, imagecolorat($decoded, 0, 0));
+    $lower = imagecolorsforindex($decoded, imagecolorat($decoded, 0, 1));
+    $first = [255, 0, 0];
+    $second = $depth === 1 ? [51, 34, 17] : [0, 255, 0];
+    expect([$upper['red'], $upper['green'], $upper['blue']])->toBe($height < 0 ? $first : $second);
+    expect([$lower['red'], $lower['green'], $lower['blue']])->toBe($height < 0 ? $second : $first);
+})->with([108, 124])->with([1, 4, 8])->with([2, -2]);
+
+test('header adaptation preserves caller bytes and the entire validated suffix', function (): void {
+    $row = "\x01\x02\x03\x02\x01\0\0\0";
+    $raw = bmpStructureFixture(8, 124, 2, $row . $row) . 'trailing bytes';
+    $snapshot = $raw;
+    $adapted = \Componenta\Image\Gd\Internal\BmpStructure::prepareForDecode($raw);
+    expect($raw)->toBe($snapshot);
+    expect(strlen($adapted))->toBe(strlen($raw) - 84);
+    expect(substr($adapted, 54))->toBe(substr($raw, 138));
+    expect($adapted)->toBe(bmpStructureFixture(8, 40, 2, $row . $row) . 'trailing bytes');
+});

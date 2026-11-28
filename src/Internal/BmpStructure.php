@@ -109,12 +109,14 @@ final class BmpStructure
         $removed = $headerSize - 40;
         $fileSize = self::uint32($raw, 2);
         $pixelOffset = self::uint32($raw, 10);
-        return substr($raw, 0, 2)
+        $header = substr($raw, 0, 2)
             . pack('V', $fileSize === 0 ? 0 : $fileSize - $removed)
             . substr($raw, 6, 4)
             . pack('V2', $pixelOffset - $removed, 40)
-            . substr($raw, 18, 36)
-            . substr($raw, 14 + $headerSize);
+            . substr($raw, 18, 36);
+        // Replace the small prefix directly; do not allocate a separate copy
+        // of the potentially multi-megabyte palette and raster suffix.
+        return substr_replace($raw, $header, 0, 14 + $headerSize);
     }
 
     /** @throws ImageProcessingException */
