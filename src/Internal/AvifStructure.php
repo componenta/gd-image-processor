@@ -145,7 +145,7 @@ final class AvifStructure
                 }
             }
         }
-        if (!$hasDisplayProperties) {
+        if (!$hasDisplayProperties && $primaryItem === null) {
             return;
         }
 
@@ -156,9 +156,10 @@ final class AvifStructure
         // libavif reports display transformations of the primary color item.
         // Other items, including thumbnails and auxiliary items, do not define
         // the display geometry of the image decoded by GD.
+        $primarySeen = false;
         foreach (self::boxes($raw, $start, $end) as [$type, $from, $to]) {
             if ($type === 'ipma') {
-                self::assertAssociations($raw, $from, $to, $properties, $count, $primaryItem);
+                $primarySeen = self::assertAssociations($raw, $from, $to, $properties, $count, $primaryItem, $primarySeen);
             }
         }
     }
@@ -174,7 +175,8 @@ final class AvifStructure
         array $properties,
         int $propertyCount,
         int $primaryItem,
-    ): void {
+        bool $primarySeen,
+    ): bool {
         if ($end - $offset < 8) {
             throw new ImageProcessingException('Invalid AVIF property associations.');
         }
@@ -200,6 +202,12 @@ final class AvifStructure
             if ($count > intdiv($end - $offset, $associationSize)) {
                 throw new ImageProcessingException('Truncated AVIF property association list.');
             }
+            if ($itemId === $primaryItem) {
+                if ($primarySeen) {
+                    throw new ImageProcessingException('Duplicate AVIF primary item associations.');
+                }
+                $primarySeen = true;
+            }
             $geometry = null;
             $transforms = [];
             for ($index = 0; $index < $count; ++$index) {
@@ -220,6 +228,11 @@ final class AvifStructure
                     continue;
                 }
                 if ($property[0] === 'ispe') {
+                    // libavif uses the first spatial extent; allowing a second
+                    // one could make a nonidentity clean aperture appear neutral.
+                    if ($geometry !== null) {
+                        throw new ImageProcessingException('Duplicate AVIF primary item spatial extent.');
+                    }
                     if ($property[2] - $property[1] !== 12) {
                         throw new ImageProcessingException('Invalid AVIF spatial extent.');
                     }
@@ -240,6 +253,7 @@ final class AvifStructure
         if ($offset !== $end) {
             throw new ImageProcessingException('Invalid AVIF property association length.');
         }
+        return $primarySeen;
     }
 
     /**
