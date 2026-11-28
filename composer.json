@@ -1,0 +1,44 @@
+{
+    "name": "componenta/gd-image-processor",
+    "description": "GD implementation of the Componenta image processing contract",
+    "type": "library",
+    "license": "MIT",
+    "require": {
+        "componenta/image-processing": "^1.0",
+        "ext-exif": "*",
+        "ext-gd": "*",
+        "php": "^8.4"
+    },
+    "require-dev": {
+        "pestphp/pest": "^4.0",
+        "phpbench/phpbench": "^1.7",
+        "phpstan/phpstan": "^2.1"
+    },
+    "autoload": {
+        "psr-4": {
+            "Componenta\\Image\\Gd\\": "src/"
+        }
+    },
+    "autoload-dev": {
+        "psr-4": {
+            "Componenta\\Image\\Gd\\Tests\\": "tests/"
+        }
+    },
+    "scripts": {
+        "test": "@php vendor/bin/pest",
+        "analyse": "@php vendor/bin/phpstan analyse --no-progress",
+        "bench": "@php vendor/bin/phpbench run --report=aggregate",
+        "check": [
+            "@test",
+            "@analyse"
+        ]
+    },
+    "config": {
+        "sort-packages": true,
+        "allow-plugins": {
+            "pestphp/pest-plugin": true
+        }
+    },
+    "minimum-stability": "stable",
+    "prefer-stable": true
+}

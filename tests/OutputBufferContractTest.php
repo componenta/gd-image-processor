@@ -1,0 +1,74 @@
+<?php
+
+declare(strict_types=1);
+
+use Componenta\Image\Processing\Exception\ImageProcessingException;
+use Componenta\Image\Gd\GdProcessor;
+use Componenta\Image\Gd\GdEncodingOptions;
+use Componenta\Image\Processing\ImageProcessingOptions;
+use Componenta\Image\Processing\ImageProcessingLimits;
+use Componenta\Image\Gd\Internal\EncodedOutput;
+
+test('bounded output capture is exact across multiple chunks and retains caller ownership', function (): void {
+    $payload = str_repeat('abc', 50000);
+    ob_start();
+    try {
+        echo 'caller';
+        $level = ob_get_level();
+        $encode = static function () use ($payload): bool {
+            echo substr($payload, 0, 70000);
+            echo substr($payload, 70000);
+            return true;
+        };
+        expect(EncodedOutput::capture($encode, strlen($payload)))->toBe($payload);
+        expect(fn() => EncodedOutput::capture($encode, strlen($payload) - 1))
+            ->toThrow(ImageProcessingException::class, 'output byte limit');
+        expect(ob_get_level())->toBe($level);
+        expect(ob_get_contents())->toBe('caller');
+    } finally {
+        ob_end_clean();
+    }
+});
+
+test('encoder failure and thrown exceptions cannot leak output to the caller', function (string $failure): void {
+    ob_start();
+    try {
+        echo 'caller';
+        $level = ob_get_level();
+        $cause = new RuntimeException('encoder failure');
+        try {
+            EncodedOutput::capture(static function () use ($failure, $cause): bool {
+                echo str_repeat('x', 70000);
+                if ($failure === 'throws') {
+                    throw $cause;
+                }
+                return false;
+            }, 100000);
+            throw new LogicException('Encoder failure was not detected.');
+        } catch (RuntimeException $error) {
+            if ($failure === 'throws') {
+                expect($error)->toBe($cause);
+            } else {
+                expect($error)->toBeInstanceOf(ImageProcessingException::class);
+            }
+        }
+        expect(ob_get_level())->toBe($level);
+        expect(ob_get_contents())->toBe('caller');
+    } finally {
+        ob_end_clean();
+    }
+})->with(['returns false', 'throws']);
+
+test('public processor enforces the exact encoded byte limit independently for every encoder', function (string $target): void {
+    if (!(new GdProcessor())->supports('image/png', $target)) {
+        $this->markTestSkipped('Native codec unavailable.');
+    }
+    $image = imagecreatetruecolor(24, 16);
+    imagefilledrectangle($image, 0, 0, 11, 15, imagecolorallocate($image, 220, 40, 30));
+    $raw = EncodedOutput::capture(static fn(): bool => imagepng($image));
+    $options = new ImageProcessingOptions(new GdEncodingOptions($target, quality: $target === 'image/png' ? null : 82, compressionLevel: $target === 'image/png' ? 6 : null), ['image/png']);
+    $result = (new GdProcessor())->process($raw, $options);
+    expect((new GdProcessor())->process($raw, $options, new ImageProcessingLimits(maxOutputBytes: strlen($result))))->toBe($result);
+    expect(fn() => (new GdProcessor())->process($raw, $options, new ImageProcessingLimits(maxOutputBytes: strlen($result) - 1)))
+        ->toThrow(ImageProcessingException::class, 'output byte limit');
+})->with(['image/png', 'image/jpeg', 'image/webp', 'image/avif']);
