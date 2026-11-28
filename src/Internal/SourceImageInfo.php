@@ -14,5 +14,6 @@ final readonly class SourceImageInfo
         public ?int $bits,
         public int $orientation,
         public bool $rgbPng,
+        public bool $opaqueRgbPng = false,
     ) {}
 }

@@ -38,9 +38,12 @@ final class SourceInspector
         $height = $info[1];
         GeometryLimits::assertDimensions($width, $height, $limits);
 
+        $opaqueRgbPng = $signature === GdImageFormat::Png
+            ? PngStructure::assertSupported($raw, preserveBitDepth: $target === GdImageFormat::Png)
+            : false;
         match ($signature) {
             GdImageFormat::Jpeg => JpegStructure::assertComplete($raw),
-            GdImageFormat::Png => PngStructure::assertSupported($raw, preserveBitDepth: $target === GdImageFormat::Png),
+            GdImageFormat::Png => null,
             GdImageFormat::Webp => WebpStructure::assertStatic($raw),
             GdImageFormat::Avif => AvifStructure::assertSupported($raw),
             GdImageFormat::Bmp => null,
@@ -60,6 +63,7 @@ final class SourceInspector
             $info['bits'] ?? null,
             $orientation,
             $signature === GdImageFormat::Png && $raw[25] === "\x02",
+            $opaqueRgbPng,
         );
     }
 

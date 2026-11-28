@@ -19,6 +19,12 @@ final class GdImagePreparer
     {
         $target = GdImageFormat::from($options->targetMimeType);
         if ($target === GdImageFormat::Jpeg && $source->format !== GdImageFormat::Jpeg) {
+            // RGB PNG without a transparency chunk and 24-bit BMP have only
+            // opaque pixels. Crop/resize also introduces no transparent margin.
+            // Avoid allocating and copying a full-size JPEG canvas for them.
+            if ($source->opaqueRgbPng || ($source->format === GdImageFormat::Bmp && $source->bits === 24)) {
+                return $image;
+            }
             return self::flatten($image, $options->jpegBackground);
         }
         if ($target === GdImageFormat::Webp || $target === GdImageFormat::Avif) {

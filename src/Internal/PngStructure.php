@@ -11,8 +11,8 @@ final class PngStructure
 {
     private function __construct() {}
 
-    /** @throws ImageProcessingException */
-    public static function assertSupported(string $raw, bool $preserveBitDepth): void
+    /** Returns true for verified opaque RGB PNG framing. @throws ImageProcessingException */
+    public static function assertSupported(string $raw, bool $preserveBitDepth): bool
     {
         $size = strlen($raw);
         // The signature and the complete first IHDR chunk occupy 33 bytes.
@@ -57,7 +57,7 @@ final class PngStructure
 
                 // As with JPEG and WebP, bytes outside the image envelope do not
                 // participate in re-encoding. CRCs and pixels remain libpng's job.
-                return;
+                return $raw[25] === "\x02" && !$hasColorKey;
             }
             $offset += $length + 12;
         }
