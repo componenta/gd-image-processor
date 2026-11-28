@@ -70,6 +70,7 @@ final class BmpRleStructure
         $x = 0;
         $y = 0;
         $sparse = false;
+        $paletteMask = null;
         while ($end - $offset >= 2) {
             $count = ord($raw[$offset++]);
             $command = ord($raw[$offset++]);
@@ -113,12 +114,16 @@ final class BmpRleStructure
                     throw new ImageProcessingException('Truncated BMP RLE literal run.');
                 }
                 if ($colorCount < (1 << $depth)) {
-                    for ($index = 0; $index < $pixels; ++$index) {
-                        $value = $depth === 8 ? ord($raw[$offset + $index])
-                            : (ord($raw[$offset + intdiv($index, 2)]) >> (($index & 1) === 0 ? 4 : 0)) & 15;
-                        if ($value >= $colorCount) {
-                            throw new ImageProcessingException('BMP RLE pixel refers to an unavailable palette entry.');
-                        }
+                    $paletteMask ??= self::literalPaletteMask($depth, $colorCount);
+                    [$mask, $exclude] = $paletteMask;
+                    // RLE4's final low nibble and word padding are not pixels.
+                    $wholeBytes = $depth === 8 ? $pixels : intdiv($pixels, 2);
+                    $matched = $exclude
+                        ? strcspn($raw, $mask, $offset, $wholeBytes)
+                        : strspn($raw, $mask, $offset, $wholeBytes);
+                    if ($matched !== $wholeBytes
+                        || ($depth === 4 && ($pixels & 1) !== 0 && (ord($raw[$offset + $wholeBytes]) >> 4) >= $colorCount)) {
+                        throw new ImageProcessingException('BMP RLE pixel refers to an unavailable palette entry.');
                     }
                 }
                 $offset += $packetSize;
@@ -128,5 +133,22 @@ final class BmpRleStructure
             }
         }
         throw new ImageProcessingException('BMP RLE image is missing its end marker.');
+    }
+
+    /** @return array{string, bool} The shorter binary character set and whether to exclude it. */
+    private static function literalPaletteMask(int $depth, int $colorCount): array
+    {
+        $allowed = '';
+        $excluded = '';
+        for ($value = 0; $value < 256; ++$value) {
+            $valid = $depth === 8 ? $value < $colorCount
+                : ($value >> 4) < $colorCount && ($value & 15) < $colorCount;
+            if ($valid) {
+                $allowed .= chr($value);
+            } else {
+                $excluded .= chr($value);
+            }
+        }
+        return strlen($allowed) <= strlen($excluded) ? [$allowed, false] : [$excluded, true];
     }
 }

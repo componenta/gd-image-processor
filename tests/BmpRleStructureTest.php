@@ -6,13 +6,14 @@ use Componenta\Image\Gd\GdProcessor;
 use Componenta\Image\Processing\Exception\ImageProcessingException;
 use Componenta\Image\Processing\ImageProcessingOptions;
 
-function bmpRleFixture(int $depth, string $packets, ?int $declaredDataSize = null, ?int $declaredFileSize = null): string
+function bmpRleFixture(int $depth, string $packets, ?int $declaredDataSize = null, ?int $declaredFileSize = null, int $paletteCount = 4): string
 {
     $palette = "\x11\x22\x33\0" . "\0\0\xff\0" . "\0\xff\0\0" . "\xff\0\0\0";
+    $palette .= str_repeat("\0", ($paletteCount - 4) * 4);
     $offset = 54 + strlen($palette);
     return 'BM' . pack('VvvV', $declaredFileSize ?? $offset + strlen($packets), 0, 0, $offset)
         . pack('V3v2V6', 40, 5, 2, 1, $depth, $depth === 8 ? 1 : 2,
-            $declaredDataSize ?? strlen($packets), 0, 0, 4, 0)
+            $declaredDataSize ?? strlen($packets), 0, 0, $paletteCount, 0)
         . $palette . $packets;
 }
 
@@ -105,3 +106,33 @@ test('complete RLE BMP retains indexed PNG and ignores unused RLE4 nibble', func
     expect([imagesx($image), imagesy($image)])->toBe([5, 2]);
     expect(imagecolorsforindex($image, imagecolorat($image, 4, 1))['red'])->toBe(255);
 })->with([4, 8]);
+
+
+test('literal palette validation handles both binary masks and ignores unused padding', function (int $depth, int $paletteCount): void {
+    $processor = new GdProcessor();
+    if (!$processor->supports('image/bmp', 'image/png')) {
+        $this->markTestSkipped('Native BMP decoding unavailable.');
+    }
+    $last = $paletteCount - 1;
+    $valid = $depth === 8
+        ? "\x00\x01\x02\x01" . chr($last) . "\xff"
+        : "\x01\x21" . chr(($last << 4) | 15) . "\xff";
+    $invalid = $depth === 8
+        ? "\x00\x01\x02\x01" . chr($paletteCount) . "\xff"
+        : "\x01\x21" . chr(($paletteCount << 4) | 15) . "\xff";
+    $run = $depth === 8 ? "\x05\x01" : "\x05\x11";
+    $options = new ImageProcessingOptions('image/png', ['image/bmp']);
+    $source = bmpRleFixture($depth, "\0\x05" . $valid . "\0\0" . $run . "\0\x01", paletteCount: $paletteCount);
+    expect(imagecreatefromstring($processor->process($source, $options)))->toBeInstanceOf(GdImage::class);
+    $source = bmpRleFixture($depth, "\0\x05" . $invalid . "\0\0" . $run . "\0\x01", paletteCount: $paletteCount);
+    expect(fn() => $processor->process($source, $options))
+        ->toThrow(ImageProcessingException::class, 'unavailable palette entry');
+
+    // Also exercise an invalid entry inside the complete-byte span, not just
+    // the high nibble of the final odd RLE4 literal byte.
+    $invalid = $depth === 8 ? chr($paletteCount) . substr($valid, 1)
+        : chr($paletteCount << 4) . substr($valid, 1);
+    $source = bmpRleFixture($depth, "\0\x05" . $invalid . "\0\0" . $run . "\0\x01", paletteCount: $paletteCount);
+    expect(fn() => $processor->process($source, $options))
+        ->toThrow(ImageProcessingException::class, 'unavailable palette entry');
+})->with([[4, 4], [4, 15], [8, 4], [8, 255]]);
