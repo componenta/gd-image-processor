@@ -5,7 +5,7 @@ declare(strict_types=1);
 namespace Componenta\Image\Gd\Benchmarks;
 
 use Componenta\Image\Gd\GdProcessor;
-use Componenta\Image\Gd\Internal\BmpRleStructure;
+use Componenta\Image\Gd\Internal\BmpStructure;
 use Componenta\Image\Processing\ImageProcessingOptions;
 use PhpBench\Attributes as Bench;
 
@@ -48,7 +48,7 @@ final class BmpRleBench
 
     public function benchFraming(): void
     {
-        BmpRleStructure::assertComplete($this->raw, $this->size, $this->size);
+        BmpStructure::assertComplete($this->raw, $this->size, $this->size);
     }
 
     public function benchProcess(): void

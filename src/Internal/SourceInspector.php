@@ -42,7 +42,7 @@ final class SourceInspector
             ? PngStructure::assertSupported($raw, preserveBitDepth: $target === GdImageFormat::Png)
             : false;
         $sparseRleBmp = $signature === GdImageFormat::Bmp
-            ? BmpRleStructure::assertComplete($raw, $width, $height)
+            ? BmpStructure::assertComplete($raw, $width, $height)
             : false;
         match ($signature) {
             GdImageFormat::Jpeg => JpegStructure::assertComplete($raw),

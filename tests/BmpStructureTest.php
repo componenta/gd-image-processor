@@ -1,0 +1,73 @@
+<?php
+
+declare(strict_types=1);
+
+use Componenta\Image\Gd\GdProcessor;
+use Componenta\Image\Processing\Exception\ImageProcessingException;
+use Componenta\Image\Processing\ImageProcessingOptions;
+
+function bmpStructureFixture(int $depth, int $headerSize, int $height, string $pixels, int $compression = 0, int $colors = 4, ?int $fileSize = null): string
+{
+    $palette = $depth <= 8 ? substr("\x11\x22\x33\0\0\0\xff\0\0\xff\0\0\xff\0\0\0", 0, $colors * 4) : '';
+    $offset = 14 + $headerSize + strlen($palette);
+    $header = pack('V3v2V6', $headerSize, 5, $height, 1, $depth, $compression, strlen($pixels), 0, 0, $depth <= 8 ? $colors : 0, 0);
+    $header .= str_repeat("\0", $headerSize - 40);
+    return 'BM' . pack('VvvV', $fileSize ?? $offset + strlen($pixels), 0, 0, $offset) . $header . $palette . $pixels;
+}
+
+test('BMP rejects top-down RLE and indexed V4/V5 palettes before native decoding', function (int $depth, int $header, int $height, int $compression, string $message): void {
+    $source = bmpStructureFixture($depth, $header, $height, "\x05\x11\0\x01", $compression);
+    expect(getimagesizefromstring($source)['mime'])->toBe('image/bmp');
+    expect(fn() => (new GdProcessor())->process($source, new ImageProcessingOptions('image/png', ['image/bmp'])))
+        ->toThrow(ImageProcessingException::class, $message);
+})->with([
+    [4, 40, -2, 2, 'Invalid BMP RLE header'],
+    [8, 40, -2, 1, 'Invalid BMP RLE header'],
+    [4, 108, 2, 2, 'Indexed BMP with a Windows V4/V5 header'],
+    [8, 124, 2, 1, 'Indexed BMP with a Windows V4/V5 header'],
+    [4, 108, 2, 0, 'Indexed BMP with a Windows V4/V5 header'],
+    [8, 124, 2, 0, 'Indexed BMP with a Windows V4/V5 header'],
+]);
+
+test('uncompressed short palettes reject invalid indices and ignore row padding', function (int $depth, int $colors, string $valid, string $invalid): void {
+    $processor = new GdProcessor();
+    $options = new ImageProcessingOptions('image/png', ['image/bmp']);
+    // A 5-pixel row, padded to a four-byte boundary. Test both row orders.
+    foreach ([2, -2] as $height) {
+        $source = bmpStructureFixture($depth, 40, $height, $valid . $valid, colors: $colors);
+        expect(imagecreatefromstring($processor->process($source, $options)))->toBeInstanceOf(GdImage::class);
+        $source = bmpStructureFixture($depth, 40, $height, $valid . $invalid, colors: $colors);
+        expect(fn() => $processor->process($source, $options))
+            ->toThrow(ImageProcessingException::class, 'unavailable palette entry');
+    }
+})->with([
+    [1, 1, "\x07\xff\xff\xff", "\x87\xff\xff\xff"],
+    [4, 4, "\x12\x32\x1f\xff", "\x12\x32\x4f\xff"],
+    [8, 4, "\x01\x02\x03\x02\x01\xff\xff\xff", "\x01\x02\x03\x02\x04\xff\xff\xff"],
+]);
+
+test('BMP checks declared file and pixel bounds independently of native decoder recovery', function (): void {
+    $row = str_repeat("\x11\x22\x33", 5) . "\0";
+    $raw = bmpStructureFixture(24, 40, 2, $row . $row);
+    $processor = new GdProcessor();
+    $options = new ImageProcessingOptions('image/png', ['image/bmp']);
+    expect(imagecreatefromstring($processor->process($raw, $options)))->toBeInstanceOf(GdImage::class);
+    expect($processor->process($raw . 'trailing', $options))->toBe($processor->process($raw, $options));
+    foreach ([
+        [substr_replace($raw, pack('V', 54 + 16), 2, 4), 'Truncated BMP pixel data'],
+        [substr_replace($raw, pack('V', 53), 10, 4), 'Invalid BMP pixel offset'],
+        [substr_replace($raw, pack('v', 2), 26, 2), 'Invalid BMP planes or bit depth'],
+        [substr($raw, 0, -1), 'Invalid BMP file size'],
+    ] as [$invalid, $message]) {
+        expect(fn() => $processor->process($invalid, $options))->toThrow(ImageProcessingException::class, $message);
+    }
+});
+
+test('truecolor Windows V4/V5 BMP is unaffected by indexed palette restriction', function (int $header): void {
+    $row = str_repeat("\x11\x22\x33", 5) . "\0";
+    $raw = bmpStructureFixture(24, $header, 2, $row . $row);
+    $output = (new GdProcessor())->process($raw, new ImageProcessingOptions('image/png', ['image/bmp']));
+    $decoded = imagecreatefromstring($output);
+    expect($decoded)->toBeInstanceOf(GdImage::class);
+    expect(imagecolorat($decoded, 4, 1))->toBe(0x332211);
+})->with([108, 124]);

@@ -1,0 +1,226 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Componenta\Image\Gd\Internal;
+
+use Componenta\Image\Processing\Exception\ImageProcessingException;
+
+/**
+ * Check supported BMP headers, palette and raster bounds before native decoding.
+ * The RLE walk checks commands, not reconstructed pixels.
+ * @internal
+ */
+final class BmpStructure
+{
+    private function __construct() {}
+
+    /** @return bool Whether an RLE stream leaves pixels at their default palette index. @throws ImageProcessingException */
+    public static function assertComplete(string $raw, int $width, int $height): bool
+    {
+        $size = strlen($raw);
+        if ($size < 26) {
+            throw new ImageProcessingException('Truncated BMP header.');
+        }
+        $headerSize = self::uint32($raw, 14);
+        if (!in_array($headerSize, [12, 40, 64, 108, 124], true)) {
+            // Other DIB variants are not decoded by the supported GD builds.
+            throw new ImageProcessingException('Unsupported BMP header.');
+        }
+        $headerEnd = 14 + $headerSize;
+        if ($size < $headerEnd) {
+            throw new ImageProcessingException('Truncated BMP header.');
+        }
+
+        $core = $headerSize === 12;
+        $planes = unpack('vplanes', $raw, $core ? 22 : 26)['planes'] ?? null;
+        $depth = unpack('vdepth', $raw, $core ? 24 : 28)['depth'] ?? null;
+        if ($planes !== 1 || !is_int($depth) || !in_array($depth, [1, 4, 8, 16, 24, 32], true)) {
+            throw new ImageProcessingException('Invalid BMP planes or bit depth.');
+        }
+        $compression = $core ? 0 : self::uint32($raw, 30);
+        $rle = $compression === 1 || $compression === 2;
+        if ($rle && ($depth !== ($compression === 1 ? 8 : 4)
+            || self::uint32($raw, 22) > 0x7fffffff)) {
+            throw new ImageProcessingException('Invalid BMP RLE header.');
+        }
+        if ($depth <= 8 && ($headerSize === 108 || $headerSize === 124)) {
+            // GD 2.3.x reads indexed V4/V5 palettes immediately after the
+            // first 40 DIB bytes, interpreting color masks as palette entries.
+            throw new ImageProcessingException('Indexed BMP with a Windows V4/V5 header is not supported by GD.');
+        }
+
+        $offset = self::uint32($raw, 10);
+        $fileSize = self::uint32($raw, 2);
+        if ($offset < $headerEnd || $offset > $size) {
+            throw new ImageProcessingException('Invalid BMP pixel offset.');
+        }
+        if ($fileSize !== 0 && ($fileSize > $size || $fileSize < $offset)) {
+            throw new ImageProcessingException($rle ? 'Invalid BMP RLE file size.' : 'Invalid BMP file size.');
+        }
+        $end = $fileSize === 0 ? $size : $fileSize;
+
+        $colorCount = 0;
+        if ($depth <= 8) {
+            $colors = $core ? 0 : self::uint32($raw, 46);
+            if ($colors > (1 << $depth)) {
+                throw new ImageProcessingException('Invalid BMP palette.');
+            }
+            $colorCount = $colors === 0 ? 1 << $depth : $colors;
+            if ($offset - $headerEnd < $colorCount * ($core ? 3 : 4)) {
+                throw new ImageProcessingException('Invalid BMP palette or pixel offset.');
+            }
+        }
+
+        if ($rle) {
+            $dataSize = self::uint32($raw, 34);
+            if ($dataSize > $end - $offset) {
+                throw new ImageProcessingException('Truncated BMP RLE data.');
+            }
+            if ($dataSize !== 0) {
+                $end = $offset + $dataSize;
+            }
+            return self::assertRle($raw, $width, $height, $depth, $offset, $end, $colorCount);
+        }
+
+        if ($compression === 0) {
+            self::assertUncompressed($raw, $width, $height, $depth, $offset, $end, $colorCount);
+        }
+        // Other compression schemes remain subject to native codec support.
+        return false;
+    }
+
+    /** @throws ImageProcessingException */
+    private static function assertUncompressed(string $raw, int $width, int $height, int $depth, int $offset, int $end, int $colorCount): void
+    {
+        if ($width < 1 || $height < 1 || $width > intdiv(PHP_INT_MAX - 31, $depth)) {
+            throw new ImageProcessingException('Invalid BMP raster dimensions.');
+        }
+        $stride = intdiv($width * $depth + 31, 32) * 4;
+        if ($height > intdiv($end - $offset, $stride)) {
+            throw new ImageProcessingException('Truncated BMP pixel data.');
+        }
+        if ($depth > 8 || $colorCount === (1 << $depth)) {
+            return;
+        }
+        $mask = self::literalPaletteMask($depth, $colorCount);
+        for ($row = 0; $row < $height; ++$row, $offset += $stride) {
+            self::assertPalettePixels($raw, $offset, $width, $depth, $colorCount, $mask, 'BMP');
+        }
+    }
+
+    /** @throws ImageProcessingException */
+    private static function assertRle(string $raw, int $width, int $height, int $depth, int $offset, int $end, int $colorCount): bool
+    {
+        $x = 0;
+        $y = 0;
+        $sparse = false;
+        $paletteMask = null;
+        while ($end - $offset >= 2) {
+            $count = ord($raw[$offset++]);
+            $command = ord($raw[$offset++]);
+            if ($count === 0 && $command === 1) {
+                // EOB can terminate a sparse image before the final row.
+                return $sparse || ($y < $height && ($y < $height - 1 || $x < $width));
+            }
+            if ($y >= $height) {
+                throw new ImageProcessingException('BMP RLE data extends beyond the image.');
+            }
+            if ($count === 0 && $command === 0) {
+                $sparse = $sparse || $x < $width;
+                $x = 0;
+                ++$y;
+                continue;
+            }
+            if ($count === 0 && $command === 2) {
+                if ($end - $offset < 2) {
+                    throw new ImageProcessingException('Truncated BMP RLE delta.');
+                }
+                $dx = ord($raw[$offset++]);
+                $dy = ord($raw[$offset++]);
+                $sparse = $sparse || $dx !== 0 || $dy !== 0;
+                $x += $dx;
+                $y += $dy;
+                if ($x > $width || $y >= $height) {
+                    throw new ImageProcessingException('BMP RLE delta exceeds image dimensions.');
+                }
+                continue;
+            }
+
+            $pixels = $count === 0 ? $command : $count;
+            if ($pixels > $width - $x) {
+                throw new ImageProcessingException('BMP RLE run exceeds image width.');
+            }
+            $x += $pixels;
+            if ($count === 0) {
+                $bytes = $depth === 8 ? $pixels : intdiv($pixels + 1, 2);
+                $packetSize = $bytes + ($bytes & 1); // word-aligned literal packet
+                if ($packetSize > $end - $offset) {
+                    throw new ImageProcessingException('Truncated BMP RLE literal run.');
+                }
+                if ($colorCount < (1 << $depth)) {
+                    $paletteMask ??= self::literalPaletteMask($depth, $colorCount);
+                    self::assertPalettePixels($raw, $offset, $pixels, $depth, $colorCount, $paletteMask, 'BMP RLE');
+                }
+                $offset += $packetSize;
+            } elseif (($depth === 8 && $command >= $colorCount)
+                || ($depth === 4 && (($command >> 4) >= $colorCount || ($count > 1 && ($command & 15) >= $colorCount)))) {
+                throw new ImageProcessingException('BMP RLE pixel refers to an unavailable palette entry.');
+            }
+        }
+        throw new ImageProcessingException('BMP RLE image is missing its end marker.');
+    }
+
+    /** @throws ImageProcessingException */
+    private static function uint32(string $raw, int $offset): int
+    {
+        $value = unpack('Vvalue', $raw, $offset)['value'] ?? null;
+        if (!is_int($value) || $value < 0) {
+            throw new ImageProcessingException('Invalid BMP integer field.');
+        }
+        return $value;
+    }
+
+    /** @param array{string, bool} $paletteMask @throws ImageProcessingException */
+    private static function assertPalettePixels(string $raw, int $offset, int $pixels, int $depth, int $colorCount, array $paletteMask, string $format): void
+    {
+        [$mask, $exclude] = $paletteMask;
+        $pixelsPerByte = intdiv(8, $depth);
+        $wholeBytes = intdiv($pixels, $pixelsPerByte);
+        $matched = $exclude ? strcspn($raw, $mask, $offset, $wholeBytes)
+            : strspn($raw, $mask, $offset, $wholeBytes);
+        if ($matched !== $wholeBytes) {
+            throw new ImageProcessingException($format . ' pixel refers to an unavailable palette entry.');
+        }
+        // Unused low bits and alignment padding are not pixel indices.
+        $remaining = $pixels % $pixelsPerByte;
+        if ($remaining !== 0) {
+            $last = ord($raw[$offset + $wholeBytes]);
+            for ($index = 0; $index < $remaining; ++$index) {
+                if ((($last >> (8 - ($index + 1) * $depth)) & ((1 << $depth) - 1)) >= $colorCount) {
+                    throw new ImageProcessingException($format . ' pixel refers to an unavailable palette entry.');
+                }
+            }
+        }
+    }
+
+    /** @return array{string, bool} The shorter binary character set and whether to exclude it. */
+    private static function literalPaletteMask(int $depth, int $colorCount): array
+    {
+        $allowed = '';
+        $excluded = '';
+        for ($value = 0; $value < 256; ++$value) {
+            $valid = match ($depth) {
+                8 => $value < $colorCount,
+                4 => ($value >> 4) < $colorCount && ($value & 15) < $colorCount,
+                1 => $value === 0, // a short one-bit palette has only index zero
+            };
+            if ($valid) {
+                $allowed .= chr($value);
+            } else {
+                $excluded .= chr($value);
+            }
+        }
+        return strlen($allowed) <= strlen($excluded) ? [$allowed, false] : [$excluded, true];
+    }
+}
