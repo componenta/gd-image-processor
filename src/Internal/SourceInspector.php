@@ -41,12 +41,15 @@ final class SourceInspector
         $opaqueRgbPng = $signature === GdImageFormat::Png
             ? PngStructure::assertSupported($raw, preserveBitDepth: $target === GdImageFormat::Png)
             : false;
+        $sparseRleBmp = $signature === GdImageFormat::Bmp
+            ? BmpRleStructure::assertComplete($raw, $width, $height)
+            : false;
         match ($signature) {
             GdImageFormat::Jpeg => JpegStructure::assertComplete($raw),
             GdImageFormat::Png => null,
             GdImageFormat::Webp => WebpStructure::assertStatic($raw),
             GdImageFormat::Avif => AvifStructure::assertSupported($raw),
-            GdImageFormat::Bmp => BmpRleStructure::assertComplete($raw, $width, $height),
+            GdImageFormat::Bmp => null,
         };
 
         $orientation = $signature === GdImageFormat::Jpeg
@@ -64,6 +67,7 @@ final class SourceInspector
             $orientation,
             $signature === GdImageFormat::Png && $raw[25] === "\x02",
             $opaqueRgbPng,
+            $sparseRleBmp,
         );
     }
 

@@ -51,7 +51,11 @@ final class GdCapabilities
             return false;
         }
         if ($target === GdImageFormat::Png) {
-            return $source !== GdImageFormat::Png || self::hasFunctions(['imagecolorsforindex', 'imagecolorset']);
+            return match ($source) {
+                GdImageFormat::Png => self::hasFunctions(['imagecolorsforindex', 'imagecolorset']),
+                GdImageFormat::Bmp => function_exists('imagepalettetotruecolor'),
+                default => true,
+            };
         }
 
         return self::hasFunctions([

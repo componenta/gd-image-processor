@@ -15,5 +15,6 @@ final readonly class SourceImageInfo
         public int $orientation,
         public bool $rgbPng,
         public bool $opaqueRgbPng = false,
+        public bool $sparseRleBmp = false,
     ) {}
 }

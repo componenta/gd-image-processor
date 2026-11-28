@@ -37,6 +37,13 @@ final class GdImagePreparer
             self::preserveAlpha($image);
         } elseif ($target === GdImageFormat::Png && $source->format === GdImageFormat::Png) {
             self::preparePng($image, $source->opaqueRgbPng || ($source->rgbPng && !$geometryChanged));
+        } elseif ($target === GdImageFormat::Png && $source->sparseRleBmp) {
+            // GD's RLE reader leaves skipped pixels at palette index zero,
+            // but may mark that index unused. Its PNG encoder then drops it.
+            if (!imageistruecolor($image)) {
+                NativeOperation::requireSuccess(static fn() => imagepalettetotruecolor($image), 'Failed to convert sparse BMP palette.');
+            }
+            NativeOperation::requireSuccess(static fn() => imagesavealpha($image, false), 'Failed to configure opaque BMP output.');
         } elseif ($target === GdImageFormat::Png && imageistruecolor($image)) {
             if ($source->format === GdImageFormat::Jpeg || ($source->format === GdImageFormat::Bmp && $source->bits === 24)) {
                 NativeOperation::requireSuccess(static fn() => imagesavealpha($image, false), 'Failed to configure opaque PNG encoding.');
