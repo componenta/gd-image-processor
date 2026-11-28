@@ -36,7 +36,7 @@ final class GdImagePreparer
             }
             self::preserveAlpha($image);
         } elseif ($target === GdImageFormat::Png && $source->format === GdImageFormat::Png) {
-            self::preparePng($image, $source->rgbPng && !$geometryChanged);
+            self::preparePng($image, $source->opaqueRgbPng || ($source->rgbPng && !$geometryChanged));
         } elseif ($target === GdImageFormat::Png && imageistruecolor($image)) {
             if ($source->format === GdImageFormat::Jpeg || ($source->format === GdImageFormat::Bmp && $source->bits === 24)) {
                 NativeOperation::requireSuccess(static fn() => imagesavealpha($image, false), 'Failed to configure opaque PNG encoding.');

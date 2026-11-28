@@ -193,3 +193,37 @@ test('cover does not crop a source already matching the requested aspect ratio',
     $thin = geometryPng($raw, new ImageGeometryOptions(resize: ImageResize::cover(1, 16)));
     expect([imagesx($thin), imagesy($thin)])->toBe([1, 16]);
 });
+
+
+test('geometry preserves opaque RGB PNG without a redundant alpha channel', function (): void {
+    $raw = geometryFixture();
+    expect(ord($raw[25]))->toBe(2);
+    $options = new ImageProcessingOptions('image/png', ['image/png'], geometry: new ImageGeometryOptions(
+        crop: new ImageCrop(8, 0, 8, 16),
+        resize: ImageResize::exact(4, 8),
+    ));
+    $result = (new GdProcessor())->process($raw, $options);
+    expect(ord($result[25]))->toBe(2);
+    $decoded = imagecreatefromstring($result);
+    expect($decoded)->toBeInstanceOf(GdImage::class);
+    expect([imagesx($decoded), imagesy($decoded)])->toBe([4, 8]);
+    for ($y = 0; $y < 8; ++$y) {
+        for ($x = 0; $x < 4; ++$x) {
+            expect(imagecolorat($decoded, $x, $y))->toBe(0x14dc1e);
+        }
+    }
+});
+
+test('RGB color-key PNG retains alpha after geometry', function (): void {
+    $raw = geometryAlphaFixture('key');
+    expect(ord($raw[25]))->toBe(2);
+    $options = new ImageProcessingOptions('image/png', ['image/png'], geometry: new ImageGeometryOptions(
+        resize: ImageResize::exact(12, 4),
+    ));
+    $result = (new GdProcessor())->process($raw, $options);
+    expect(ord($result[25]))->toBe(6);
+    $decoded = imagecreatefromstring($result);
+    expect($decoded)->toBeInstanceOf(GdImage::class);
+    expect(imagecolorsforindex($decoded, imagecolorat($decoded, 2, 2))['alpha'])->toBe(127);
+    expect(imagecolorsforindex($decoded, imagecolorat($decoded, 10, 2))['alpha'])->toBe(0);
+});
