@@ -22,7 +22,7 @@ final class SourceInspector
         if (strlen($raw) > $limits->maxInputBytes) {
             throw new ImageProcessingException('Image source exceeds the input byte limit.');
         }
-        $signature = GdImageFormat::tryFrom(ImageSignature::detect($raw)?->value ?? '');
+        $signature = GdImageFormat::tryFrom(ImageSignature::detect($raw)->value ?? '');
         if ($signature === null || !in_array($signature->value, $options->allowedSourceMimeTypes, true)) {
             throw new ImageProcessingException('Unsupported source image signature.');
         }
@@ -39,8 +39,8 @@ final class SourceInspector
         if ($metadata === null || $metadata->mimeType->value !== $signature->value) {
             throw new ImageProcessingException('Unable to identify consistent image dimensions and format.');
         }
-        $width = $metadata->width;
-        $height = $metadata->height;
+        $width = $metadata->dimensions->width;
+        $height = $metadata->dimensions->height;
         GeometryLimits::assertDimensions($width, $height, $limits);
 
         $opaqueRgbPng = false;
