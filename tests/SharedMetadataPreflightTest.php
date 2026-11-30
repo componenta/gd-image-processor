@@ -16,3 +16,52 @@ test('the shared signature preflight does not accept compressed SWF as AVIF', fu
     $this->expectException(ImageProcessingExceptionInterface::class);
     (new GdProcessor())->process("CWS\x09ftypavif" . str_repeat("\0", 64), new ImageProcessingOptions('image/png', ['image/avif']));
 });
+
+test('the processor accepts a large legal JPEG header within its configured input budget', function (): void {
+    $processor = new GdProcessor();
+    if (!$processor->supports('image/jpeg', 'image/png')) {
+        $this->markTestSkipped('Native JPEG or PNG support unavailable.');
+    }
+    $image = imagecreatetruecolor(16, 9);
+    expect($image)->toBeInstanceOf(GdImage::class);
+    ob_start();
+    try {
+        expect(imagejpeg($image, null, 95))->toBeTrue();
+        $jpeg = (string) ob_get_contents();
+    } finally {
+        ob_end_clean();
+    }
+
+    // Each APP15 marker contains a legal 16-bit length. The first SOF is
+    // intentionally beyond the standalone metadata reader's default budget.
+    $segment = "\xff\xef" . pack('n', 65535) . str_repeat('x', 65533);
+    $source = substr($jpeg, 0, 2) . str_repeat($segment, 17) . substr($jpeg, 2);
+    expect(strlen($source))->toBeGreaterThan(1048576);
+    expect((new \Componenta\Image\Metadata\NativeImageMetadataReader())->read($source))->toBeNull();
+
+    $options = new ImageProcessingOptions('image/png', ['image/jpeg']);
+    $limits = new \Componenta\Image\Processing\ImageProcessingLimits(maxInputBytes: strlen($source));
+    $result = $processor->process($source, $options, $limits);
+    $decoded = imagecreatefromstring($result);
+    expect($decoded)->toBeInstanceOf(GdImage::class);
+    expect([imagesx($decoded), imagesy($decoded)])->toBe([16, 9]);
+
+    expect(fn () => $processor->process($source, $options,
+        new \Componenta\Image\Processing\ImageProcessingLimits(maxInputBytes: strlen($source) - 1)
+    ))->toThrow(ImageProcessingExceptionInterface::class, 'input byte limit');
+});
+
+test('recognized signatures with unusable metadata fail as processing errors', function (string $bytes, string $mime): void {
+    $processor = new GdProcessor();
+    if (!$processor->supports($mime, 'image/png')) {
+        $this->markTestSkipped('Native codec unavailable.');
+    }
+
+    expect(fn () => $processor->process($bytes, new ImageProcessingOptions('image/png', [$mime])))
+        ->toThrow(ImageProcessingExceptionInterface::class, 'Unable to identify consistent image dimensions and format');
+})->with([
+    ['BM', 'image/bmp'],
+    ["\xff\xd8\xff", 'image/jpeg'],
+    ["\x89PNG\r\n\x1a\n", 'image/png'],
+    ['RIFF' . pack('V', 4) . 'WEBP', 'image/webp'],
+]);
