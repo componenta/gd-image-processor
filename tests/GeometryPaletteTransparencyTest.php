@@ -49,3 +49,21 @@ test('geometry preserves grayscale and indexed transparency independently of PNG
         }
     }
 })->with('geometry palette transparency fixtures')->with(['crop', 'resize'])->with(['image/png', 'image/webp']);
+
+test('direct PNG re-encoding preserves grayscale and indexed transparency without a geometry conversion', function (string $fixture, array $expected): void {
+    $source = base64_decode($fixture, true);
+    expect($source)->toBeString();
+    $processor = new GdProcessor();
+    $options = new ImageProcessingOptions('image/png', ['image/png']);
+    $decoded = imagecreatefromstring($processor->process($source, $options));
+    expect($decoded)->toBeInstanceOf(GdImage::class);
+    expect([imagesx($decoded), imagesy($decoded)])->toBe([count($expected) * 8, 8]);
+
+    foreach ($expected as $index => [$alpha, $red, $green, $blue]) {
+        $color = imagecolorsforindex($decoded, imagecolorat($decoded, $index * 8 + 4, 4));
+        expect($color['alpha'])->toBe($alpha);
+        if ($alpha < 127) {
+            expect([$color['red'], $color['green'], $color['blue']])->toBe([$red, $green, $blue]);
+        }
+    }
+})->with('geometry palette transparency fixtures');
