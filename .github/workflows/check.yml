@@ -37,7 +37,7 @@ jobs:
           composer config repositories.file-reader vcs https://github.com/componenta/file-reader
           composer config repositories.stream-reader vcs https://github.com/componenta/stream-reader
           composer config repositories.resource-stream-reader vcs https://github.com/componenta/resource-stream-reader
-          composer require --no-interaction --no-update 'componenta/image-metadata:dev-main#6eb97c6ba1b2567219d8bc8ba3312b53068ea65e as 1.0.0' 'componenta/mime-type:dev-main#58713e32641f522412ac6070a6d78e814f8cbcba as 1.0.0' 'componenta/file-reader:dev-main#356da2b889f6b1f2e1f2a5468e8aa2b67f075ca7 as 1.0.0' 'componenta/stream-reader:dev-main#eb6a227361a775c19544a8dea8743577776a6471 as 1.0.0' 'componenta/resource-stream-reader:dev-main#bed3abfb11dfe71c5a12ed85919aefad13af6263 as 1.0.0'
+          composer require --no-interaction --no-update 'componenta/image-metadata:dev-main#340b02c2d8273b8166172ea13ada05e782e99388 as 1.0.0' 'componenta/mime-type:dev-main#58713e32641f522412ac6070a6d78e814f8cbcba as 1.0.0' 'componenta/file-reader:dev-main#95dd849ae8a775a8e39b35518d9d217f8f01b163 as 1.0.0' 'componenta/stream-reader:dev-main#c5b2ba2debbc769d415ed1da000f0aed2c0bafd2 as 1.0.0' 'componenta/resource-stream-reader:dev-main#bb94497db123d916ca1631c9ea18f802d083f87e as 1.0.0'
       - run: composer install --no-interaction --prefer-dist
       - run: find src tests benchmarks -name '*.php' -print0 | xargs -0 -n1 php -l
       - run: composer check
