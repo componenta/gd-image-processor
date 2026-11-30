@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 use Componenta\Image\Gd\GdProcessor;
 use Componenta\Image\Processing\Exception\ImageProcessingExceptionInterface;
+use PHPUnit\Framework\Assert;
 use Componenta\Image\Processing\ImageProcessingOptions;
 
 test('a signature supported by the shared reader is not automatically a GD source format', function (): void {
@@ -46,9 +47,12 @@ test('the processor accepts a large legal JPEG header within its configured inpu
     expect($decoded)->toBeInstanceOf(GdImage::class);
     expect([imagesx($decoded), imagesy($decoded)])->toBe([16, 9]);
 
-    expect(fn () => $processor->process($source, $options,
-        new \Componenta\Image\Processing\ImageProcessingLimits(maxInputBytes: strlen($source) - 1)
-    ))->toThrow(ImageProcessingExceptionInterface::class, 'input byte limit');
+    try {
+        $processor->process($source, $options, new \Componenta\Image\Processing\ImageProcessingLimits(maxInputBytes: strlen($source) - 1));
+        Assert::fail('A source exceeding the configured input budget was accepted.');
+    } catch (ImageProcessingExceptionInterface $error) {
+        Assert::assertStringContainsString('input byte limit', $error->getMessage());
+    }
 });
 
 test('recognized signatures with unusable metadata fail as processing errors', function (string $bytes, string $mime): void {
@@ -57,8 +61,12 @@ test('recognized signatures with unusable metadata fail as processing errors', f
         $this->markTestSkipped('Native codec unavailable.');
     }
 
-    expect(fn () => $processor->process($bytes, new ImageProcessingOptions('image/png', [$mime])))
-        ->toThrow(ImageProcessingExceptionInterface::class, 'Unable to identify consistent image dimensions and format');
+    try {
+        $processor->process($bytes, new ImageProcessingOptions('image/png', [$mime]));
+        Assert::fail('A malformed image header was accepted.');
+    } catch (ImageProcessingExceptionInterface $error) {
+        Assert::assertStringContainsString('Unable to identify consistent image dimensions and format', $error->getMessage());
+    }
 })->with([
     ['BM', 'image/bmp'],
     ["\xff\xd8\xff", 'image/jpeg'],
