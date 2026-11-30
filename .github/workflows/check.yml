@@ -18,7 +18,7 @@ jobs:
         with:
           php-version: ${{ matrix.php }}
           extensions: gd, exif
-          coverage: none
+          coverage: pcov
           tools: composer:v2
       - run: composer validate --strict
       # Pin the unpublished core contract in CI; the package manifest uses the intended release version.
@@ -41,4 +41,5 @@ jobs:
       - run: composer install --no-interaction --prefer-dist
       - run: find src tests benchmarks -name '*.php' -print0 | xargs -0 -n1 php -l
       - run: composer check
+      - run: vendor/bin/pest --coverage
       - run: composer bench -- --iterations=1 --revs=1
