@@ -4,6 +4,7 @@
     "type": "library",
     "license": "MIT",
     "require": {
+        "componenta/image-metadata": "^1.0",
         "componenta/image-processing": "^1.0",
         "ext-exif": "*",
         "ext-gd": "*",

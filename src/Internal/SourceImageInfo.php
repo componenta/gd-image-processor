@@ -11,7 +11,7 @@ final readonly class SourceImageInfo
         public GdImageFormat $format,
         public int $width,
         public int $height,
-        public ?int $bits,
+        public ?int $bitsPerPixel,
         public int $orientation,
         public bool $rgbPng,
         public bool $opaqueRgbPng = false,

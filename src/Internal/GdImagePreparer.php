@@ -22,7 +22,7 @@ final class GdImagePreparer
             // RGB PNG without a transparency chunk and 24-bit BMP have only
             // opaque pixels. Crop/resize also introduces no transparent margin.
             // Avoid allocating and copying a full-size JPEG canvas for them.
-            if ($source->opaqueRgbPng || ($source->format === GdImageFormat::Bmp && $source->bits === 24)) {
+            if ($source->opaqueRgbPng || ($source->format === GdImageFormat::Bmp && $source->bitsPerPixel === 24)) {
                 return $image;
             }
             return self::flatten($image, $options->jpegBackground);
@@ -45,7 +45,7 @@ final class GdImagePreparer
             }
             NativeOperation::requireSuccess(static fn() => imagesavealpha($image, false), 'Failed to configure opaque BMP output.');
         } elseif ($target === GdImageFormat::Png && imageistruecolor($image)) {
-            if ($source->format === GdImageFormat::Jpeg || ($source->format === GdImageFormat::Bmp && $source->bits === 24)) {
+            if ($source->format === GdImageFormat::Jpeg || ($source->format === GdImageFormat::Bmp && $source->bitsPerPixel === 24)) {
                 NativeOperation::requireSuccess(static fn() => imagesavealpha($image, false), 'Failed to configure opaque PNG encoding.');
             } elseif (imagecolortransparent($image) >= 0) {
                 NativeOperation::requireSuccess(static fn() => imagesavealpha($image, false), 'Failed to preserve PNG color key.');
