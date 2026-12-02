@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Componenta\Image\Gd\Internal;
 
 use Componenta\Image\Processing\Exception\ImageProcessingException;
+use Throwable;
 
 /** @internal */
 final class EncodedOutput
@@ -40,6 +41,9 @@ final class EncodedOutput
 
         try {
             $success = $encode();
+            if (ob_get_level() !== $level + 1) {
+                throw new ImageProcessingException('Unexpected image output buffer state.');
+            }
             if (!ob_end_flush()) {
                 throw new ImageProcessingException('Unable to finalize image output buffer.');
             }
@@ -51,10 +55,19 @@ final class EncodedOutput
             }
 
             return $content;
-        } finally {
-            if (ob_get_level() > $level) {
-                ob_end_clean();
+        } catch (Throwable $failure) {
+            while (ob_get_level() > $level) {
+                $currentLevel = ob_get_level();
+                try {
+                    @ob_end_clean();
+                } catch (Throwable) { // @phpstan-ignore catch.neverThrown (PHP invokes the user output handler here.)
+                    // Preserve the encoder failure if an output handler also fails.
+                }
+                if (ob_get_level() >= $currentLevel) {
+                    break;
+                }
             }
+            throw $failure;
         }
     }
 }

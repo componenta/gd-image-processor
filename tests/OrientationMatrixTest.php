@@ -144,7 +144,7 @@ test('EXIF directory offsets and counts are checked before native parsing', func
     $raw = processingOrientationTagFixture(true, [[3, 1, 6]]);
     $raw = match ($kind) {
         'offset before TIFF header' => substr_replace($raw, pack('V', 2), 16, 4),
-        'offset outside segment' => substr_replace($raw, pack('V', 0xffffffff), 16, 4),
+        'offset outside segment' => substr_replace($raw, pack('V', -1), 16, 4),
         'directory entries exceed segment' => substr_replace($raw, pack('v', 0xffff), 20, 2),
     };
     expect(fn() => (new GdProcessor())->process($raw, new ImageProcessingOptions(new GdEncodingOptions('image/png', compressionLevel: 6), ['image/jpeg'])))

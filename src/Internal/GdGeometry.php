@@ -83,7 +83,6 @@ final class GdGeometry
     /** @throws ImageProcessingException */
     public static function apply(GdImage $image, GeometryPlan $plan): GdImage
     {
-        $image = GdImagePreparer::prepareForGeometry($image);
         $canvas = GdImagePreparer::transparentCanvas($plan->width, $plan->height);
         if ($plan->width === $plan->sourceWidth && $plan->height === $plan->sourceHeight) {
             NativeOperation::requireSuccess(

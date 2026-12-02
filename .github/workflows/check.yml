@@ -23,21 +23,24 @@ jobs:
       - run: composer validate --strict
       # Pin the unpublished core contract in CI; the package manifest uses the intended release version.
       - uses: actions/checkout@v7
+        if: ${{ !startsWith(github.ref, 'refs/tags/') }}
         with:
           repository: componenta/image-processing
           ref: 9409be820da83ff2df9bc4ea07b8f1b1d904afde
           path: .integration-image-processing
       - name: Use the unpublished contract as a local package
+        if: ${{ !startsWith(github.ref, 'refs/tags/') }}
         run: |
-          php -r '$p="composer.json"; $c=json_decode(file_get_contents($p),true,512,JSON_THROW_ON_ERROR); $c["repositories"]=[["type"=>"path","url"=>".integration-image-processing","options"=>["symlink"=>true,"versions"=>["componenta/image-processing"=>"1.0.0"]]]]; file_put_contents($p,json_encode($c,JSON_PRETTY_PRINT|JSON_UNESCAPED_SLASHES|JSON_THROW_ON_ERROR).PHP_EOL);'
+          php -r '$p="composer.json"; $c=json_decode(file_get_contents($p),true,512,JSON_THROW_ON_ERROR); $c["repositories"]=[["type"=>"path","url"=>".integration-image-processing","options"=>["symlink"=>true,"versions"=>["componenta/image-processing"=>"1.1.0"]]]]; file_put_contents($p,json_encode($c,JSON_PRETTY_PRINT|JSON_UNESCAPED_SLASHES|JSON_THROW_ON_ERROR).PHP_EOL);'
       - name: Select unpublished metadata and reader revisions
+        if: ${{ !startsWith(github.ref, 'refs/tags/') }}
         run: |
           composer config repositories.image-metadata vcs https://github.com/componenta/image-metadata
           composer config repositories.mime-type vcs https://github.com/componenta/mime-type
           composer config repositories.file-reader vcs https://github.com/componenta/file-reader
           composer config repositories.stream-reader vcs https://github.com/componenta/stream-reader
           composer config repositories.resource-stream-reader vcs https://github.com/componenta/resource-stream-reader
-          composer require --no-interaction --no-update 'componenta/image-metadata:dev-main#340b02c2d8273b8166172ea13ada05e782e99388 as 1.0.0' 'componenta/mime-type:dev-main#58713e32641f522412ac6070a6d78e814f8cbcba as 1.0.0' 'componenta/file-reader:dev-main#95dd849ae8a775a8e39b35518d9d217f8f01b163 as 1.0.0' 'componenta/stream-reader:dev-main#c5b2ba2debbc769d415ed1da000f0aed2c0bafd2 as 1.0.0' 'componenta/resource-stream-reader:dev-main#bb94497db123d916ca1631c9ea18f802d083f87e as 1.0.0'
+          composer require --no-interaction --no-update 'componenta/image-metadata:dev-main#ef1da0b4bf061e397ccce413e38577117c2274a2 as 1.0.0' 'componenta/mime-type:dev-main#58713e32641f522412ac6070a6d78e814f8cbcba as 1.0.0' 'componenta/file-reader:dev-main#8e6ab835c7ca2d2fca41a1e553568a9a28ba912d as 1.0.0' 'componenta/stream-reader:dev-main#d9b97e92c5ab8b88864d200c6a3cde7c945a270c as 1.1.0' 'componenta/resource-stream-reader:dev-main#bb94497db123d916ca1631c9ea18f802d083f87e as 1.0.0'
       - run: composer install --no-interaction --prefer-dist
       - run: find src tests benchmarks -name '*.php' -print0 | xargs -0 -n1 php -l
       - run: composer check

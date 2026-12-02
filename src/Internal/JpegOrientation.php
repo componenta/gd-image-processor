@@ -27,7 +27,8 @@ final class JpegOrientation
                 throw new ImageProcessingException('Unable to prepare JPEG metadata stream.');
             }
             $metadata = exif_read_data($stream, 'IFD0', true, false);
-            $orientation = $metadata === false ? 1 : ($metadata['IFD0']['Orientation'] ?? 1);
+            $ifd = $metadata === false ? null : ($metadata['IFD0'] ?? null);
+            $orientation = is_array($ifd) ? ($ifd['Orientation'] ?? 1) : 1;
             if (!is_int($orientation) || $orientation < 1 || $orientation > 8) {
                 throw new ImageProcessingException('Invalid JPEG orientation.');
             }

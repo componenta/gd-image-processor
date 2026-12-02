@@ -59,6 +59,44 @@ test('encoder failure and thrown exceptions cannot leak output to the caller', f
     }
 })->with(['returns false', 'throws']);
 
+test('capture cleans unbalanced encoder buffers and preserves the caller buffer', function (bool $throws): void {
+    $initialLevel = ob_get_level();
+    $cause = new RuntimeException('fixture encoder failure');
+    $failure = null;
+    ob_start();
+    try {
+        echo 'caller';
+        try {
+            EncodedOutput::capture(static function () use ($throws, $cause): bool {
+                ob_start();
+                ob_start();
+                echo 'partial encoder output';
+                if ($throws) {
+                    throw $cause;
+                }
+                return true;
+            });
+        } catch (RuntimeException $error) {
+            $failure = $error;
+        }
+        $finalLevel = ob_get_level();
+        $callerOutput = ob_get_contents();
+    } finally {
+        while (ob_get_level() > $initialLevel) {
+            ob_end_clean();
+        }
+    }
+
+    expect($finalLevel)->toBe($initialLevel + 1)
+        ->and($callerOutput)->toBe('caller');
+    if ($throws) {
+        expect($failure)->toBe($cause);
+    } else {
+        expect($failure)->toBeInstanceOf(ImageProcessingException::class)
+            ->and($failure?->getMessage())->toBe('Unexpected image output buffer state.');
+    }
+})->with(['returns with nested buffers' => false, 'throws with nested buffers' => true]);
+
 test('public processor enforces the exact encoded byte limit independently for every encoder', function (string $target): void {
     if (!(new GdProcessor())->supports('image/png', $target)) {
         $this->markTestSkipped('Native codec unavailable.');

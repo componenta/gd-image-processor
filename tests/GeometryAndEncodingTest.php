@@ -163,6 +163,24 @@ test('WebP lossless reproduces opaque prepared pixels exactly', function (): voi
     }
 });
 
+test('WebP lossless preserves visible colors and transparent regions', function (): void {
+    $processor = new GdProcessor();
+    if (!$processor->supports('image/png', 'image/webp') || !defined('IMG_WEBP_LOSSLESS')) {
+        $this->markTestSkipped('Native lossless WebP unavailable.');
+    }
+    $options = new ImageProcessingOptions(new GdEncodingOptions('image/webp', lossless: true), ['image/png']);
+    $result = $processor->process(geometryAlphaFixture('rgba'), $options);
+    $decoded = imagecreatefromstring($result);
+    expect($decoded)->toBeInstanceOf(GdImage::class);
+
+    $pixel = static fn(int $x): array => imagecolorsforindex($decoded, imagecolorat($decoded, $x, 4));
+    $partial = $pixel(12);
+    expect($pixel(4)['alpha'])->toBe(127)
+        ->and(abs($partial['alpha'] - 64))->toBeLessThanOrEqual(1)
+        ->and([$partial['red'], $partial['green'], $partial['blue']])->toBe([20, 230, 30])
+        ->and($pixel(20))->toBe(['red' => 20, 'green' => 30, 'blue' => 230, 'alpha' => 0]);
+});
+
 test('encoding and geometry settings reject invalid combinations', function (): void {
     $invalid = [
         fn() => new ImageProcessingOptions(new GdEncodingOptions('image/png', quality: 6), ['image/png']),

@@ -58,6 +58,7 @@ final class GdProcessor implements ImageProcessorInterface
             $image = GdImagePreparer::orientJpeg($image, $source->orientation);
         }
         if ($plan !== null) {
+            $image = GdImagePreparer::prepareForGeometry($image);
             $image = GdGeometry::apply($image, $plan);
         }
         $image = GdImagePreparer::prepare($image, $source, $encoding, $plan !== null);

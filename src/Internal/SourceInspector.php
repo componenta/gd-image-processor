@@ -36,6 +36,14 @@ final class SourceInspector
         } catch (ImageMetadataExceptionInterface $error) {
             throw new ImageProcessingException('Unable to inspect source image metadata.', previous: $error);
         }
+        if ($metadata === null) {
+            // Report the codec-specific container failure where the structure supplies one.
+            if ($signature === GdImageFormat::Bmp) {
+                BmpStructure::diagnoseRejectedHeader($raw);
+            } elseif ($signature === GdImageFormat::Avif) {
+                AvifStructure::assertSupported($raw);
+            }
+        }
         if ($metadata === null || $metadata->mimeType->value !== $signature->value) {
             throw new ImageProcessingException('Unable to identify consistent image dimensions and format.');
         }

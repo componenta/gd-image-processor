@@ -13,51 +13,15 @@ use Componenta\Image\Processing\Exception\ImageProcessingException;
  */
 final class BmpStructure
 {
+    private const array HEADER_SIZES = [12, 40, 64, 108, 124];
+
     private function __construct() {}
 
     /** @return bool Whether an RLE stream leaves pixels at their default palette index. @throws ImageProcessingException */
     public static function assertComplete(string $raw, int $width, int $height): bool
     {
-        $size = strlen($raw);
-        if ($size < 26) {
-            throw new ImageProcessingException('Truncated BMP header.');
-        }
-        $headerSize = self::uint32($raw, 14);
-        if (!in_array($headerSize, [12, 40, 64, 108, 124], true)) {
-            // Other DIB variants are not decoded by the supported GD builds.
-            throw new ImageProcessingException('Unsupported BMP header.');
-        }
+        [$headerSize, $core, $depth, $compression, $rle, $offset, $end] = self::readHeader($raw);
         $headerEnd = 14 + $headerSize;
-        if ($size < $headerEnd) {
-            throw new ImageProcessingException('Truncated BMP header.');
-        }
-
-        $core = $headerSize === 12;
-        $planes = unpack('vplanes', $raw, $core ? 22 : 26)['planes'] ?? null;
-        $depth = unpack('vdepth', $raw, $core ? 24 : 28)['depth'] ?? null;
-        if ($planes !== 1 || !is_int($depth) || !in_array($depth, [1, 4, 8, 16, 24, 32], true)) {
-            throw new ImageProcessingException('Invalid BMP planes or bit depth.');
-        }
-        $compression = $core ? 0 : self::uint32($raw, 30);
-        $rle = $compression === 1 || $compression === 2;
-        if ($rle && ($depth !== ($compression === 1 ? 8 : 4)
-            || self::uint32($raw, 22) > 0x7fffffff)) {
-            throw new ImageProcessingException('Invalid BMP RLE header.');
-        }
-
-        if ($depth <= 8 && ($headerSize === 108 || $headerSize === 124) && !$rle && $compression !== 0) {
-            throw new ImageProcessingException('Unsupported indexed BMP compression.');
-        }
-
-        $offset = self::uint32($raw, 10);
-        $fileSize = self::uint32($raw, 2);
-        if ($offset < $headerEnd || $offset > $size) {
-            throw new ImageProcessingException('Invalid BMP pixel offset.');
-        }
-        if ($fileSize !== 0 && ($fileSize > $size || $fileSize < $offset)) {
-            throw new ImageProcessingException($rle ? 'Invalid BMP RLE file size.' : 'Invalid BMP file size.');
-        }
-        $end = $fileSize === 0 ? $size : $fileSize;
 
         $colorCount = 0;
         if ($depth <= 8) {
@@ -87,6 +51,66 @@ final class BmpStructure
         }
         // Other compression schemes remain subject to native codec support.
         return false;
+    }
+
+    /** Preserve codec-specific diagnostics when a complete supported header is available. */
+    public static function diagnoseRejectedHeader(string $raw): void
+    {
+        $size = strlen($raw);
+        if ($size < 26) {
+            return;
+        }
+        $headerSize = unpack('Vsize', $raw, 14)['size'] ?? null;
+        if (is_int($headerSize) && in_array($headerSize, self::HEADER_SIZES, true) && $size >= 14 + $headerSize) {
+            self::readHeader($raw);
+        }
+    }
+
+    /** @return array{int, bool, int, int, bool, int, int} */
+    private static function readHeader(string $raw): array
+    {
+        $size = strlen($raw);
+        if ($size < 26) {
+            throw new ImageProcessingException('Truncated BMP header.');
+        }
+        $headerSize = self::uint32($raw, 14);
+        if (!in_array($headerSize, self::HEADER_SIZES, true)) {
+            // Other DIB variants are not decoded by the supported GD builds.
+            throw new ImageProcessingException('Unsupported BMP header.');
+        }
+        $headerEnd = 14 + $headerSize;
+        if ($size < $headerEnd) {
+            throw new ImageProcessingException('Truncated BMP header.');
+        }
+
+        $core = $headerSize === 12;
+        $planes = unpack('vplanes', $raw, $core ? 22 : 26)['planes'] ?? null;
+        $depth = unpack('vdepth', $raw, $core ? 24 : 28)['depth'] ?? null;
+        if ($planes !== 1 || !is_int($depth) || !in_array($depth, [1, 4, 8, 16, 24, 32], true)) {
+            throw new ImageProcessingException('Invalid BMP planes or bit depth.');
+        }
+        $compression = $core ? 0 : self::uint32($raw, 30);
+        $rle = $compression === 1 || $compression === 2;
+        // The last byte contains the sign of the little-endian BMP height on both platforms.
+        if ($rle && ($depth !== ($compression === 1 ? 8 : 4)
+            || (ord($raw[25]) & 0x80) !== 0)) {
+            throw new ImageProcessingException('Invalid BMP RLE header.');
+        }
+
+        if ($depth <= 8 && ($headerSize === 108 || $headerSize === 124) && !$rle && $compression !== 0) {
+            throw new ImageProcessingException('Unsupported indexed BMP compression.');
+        }
+
+        $offset = self::uint32($raw, 10);
+        $fileSize = self::uint32($raw, 2);
+        if ($offset < $headerEnd || $offset > $size) {
+            throw new ImageProcessingException('Invalid BMP pixel offset.');
+        }
+        if ($fileSize !== 0 && ($fileSize > $size || $fileSize < $offset)) {
+            throw new ImageProcessingException($rle ? 'Invalid BMP RLE file size.' : 'Invalid BMP file size.');
+        }
+        $end = $fileSize === 0 ? $size : $fileSize;
+        return [$headerSize, $core, $depth, $compression, $rle, $offset, $end];
     }
 
     /**
