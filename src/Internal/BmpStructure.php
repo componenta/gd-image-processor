@@ -17,8 +17,11 @@ final class BmpStructure
 
     private function __construct() {}
 
-    /** @return bool Whether an RLE stream leaves pixels at their default palette index. @throws ImageProcessingException */
-    public static function assertComplete(string $raw, int $width, int $height): bool
+    /**
+     * @return array{bool, ?int} Sparse RLE flag and corrected raster size for GD files that omit row padding.
+     * @throws ImageProcessingException
+     */
+    public static function assertComplete(string $raw, int $width, int $height): array
     {
         [$headerSize, $core, $depth, $compression, $rle, $offset, $end] = self::readHeader($raw);
         $headerEnd = 14 + $headerSize;
@@ -43,14 +46,14 @@ final class BmpStructure
             if ($dataSize !== 0) {
                 $end = $offset + $dataSize;
             }
-            return self::assertRle($raw, $width, $height, $depth, $offset, $end, $colorCount);
+            return [self::assertRle($raw, $width, $height, $depth, $offset, $end, $colorCount), null];
         }
 
         if ($compression === 0) {
-            self::assertUncompressed($raw, $width, $height, $depth, $offset, $end, $colorCount, $headerSize);
+            return [false, self::assertUncompressed($raw, $width, $height, $depth, $offset, $end, $colorCount, $headerSize)];
         }
         // Other compression schemes remain subject to native codec support.
-        return false;
+        return [false, null];
     }
 
     /** Preserve codec-specific diagnostics when a complete supported header is available. */
@@ -119,8 +122,16 @@ final class BmpStructure
      * DIB bytes. Remove only the additional DIB metadata, which GD does not
      * preserve anyway. Palette, gap, raster and trailing data remain intact.
      */
-    public static function prepareForDecode(string $raw): string
+    public static function prepareForDecode(string $raw, ?int $correctedRasterSize = null): string
     {
+        if ($correctedRasterSize !== null) {
+            // Some GD decoders enforce both lengths. Keep trailing data outside
+            // the declared raster and copy the large suffix only once.
+            $end = self::uint32($raw, 10) + $correctedRasterSize;
+            $header = pack('V', $end) . substr($raw, 6, 28) . pack('V', $correctedRasterSize);
+            return substr_replace($raw, $header, 2, 36);
+        }
+
         $headerSize = self::uint32($raw, 14);
         if ($headerSize !== 108 && $headerSize !== 124) {
             return $raw;
@@ -144,11 +155,12 @@ final class BmpStructure
     }
 
     /** @throws ImageProcessingException */
-    private static function assertUncompressed(string $raw, int $width, int $height, int $depth, int $offset, int $end, int $colorCount, int $headerSize): void
+    private static function assertUncompressed(string $raw, int $width, int $height, int $depth, int $offset, int $end, int $colorCount, int $headerSize): ?int
     {
         if ($width < 1 || $height < 1 || $width > intdiv(PHP_INT_MAX - 31, $depth)) {
             throw new ImageProcessingException('Invalid BMP raster dimensions.');
         }
+        $correctedRasterSize = null;
         $stride = intdiv($width * $depth + 31, 32) * 4;
         if ($height > intdiv($end - $offset, $stride)) {
             // GD's BMP encoder writes all row padding, but for uncompressed
@@ -162,14 +174,18 @@ final class BmpStructure
                 || self::uint32($raw, 34) !== $packedStride * $height) {
                 throw new ImageProcessingException('Truncated BMP pixel data.');
             }
+            $correctedRasterSize = $stride * $height;
+            if ($correctedRasterSize > 0xffffffff - $offset) {
+                throw new ImageProcessingException('Invalid BMP file size.');
+            }
         }
-        if ($depth > 8 || $colorCount === (1 << $depth)) {
-            return;
+        if ($depth <= 8 && $colorCount < (1 << $depth)) {
+            $mask = self::literalPaletteMask($depth, $colorCount);
+            for ($row = 0; $row < $height; ++$row, $offset += $stride) {
+                self::assertPalettePixels($raw, $offset, $width, $depth, $colorCount, $mask, 'BMP');
+            }
         }
-        $mask = self::literalPaletteMask($depth, $colorCount);
-        for ($row = 0; $row < $height; ++$row, $offset += $stride) {
-            self::assertPalettePixels($raw, $offset, $width, $depth, $colorCount, $mask, 'BMP');
-        }
+        return $correctedRasterSize;
     }
 
     /** @throws ImageProcessingException */

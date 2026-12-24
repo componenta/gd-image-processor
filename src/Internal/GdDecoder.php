@@ -16,7 +16,7 @@ final class GdDecoder
     public static function decode(string $raw, SourceImageInfo $source): GdImage
     {
         if ($source->format === GdImageFormat::Bmp) {
-            $raw = BmpStructure::prepareForDecode($raw);
+            $raw = BmpStructure::prepareForDecode($raw, $source->correctedBmpRasterSize);
         }
         $image = NativeOperation::run(static fn() => imagecreatefromstring($raw));
         if (!$image instanceof GdImage) {

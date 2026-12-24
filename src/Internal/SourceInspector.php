@@ -53,6 +53,7 @@ final class SourceInspector
 
         $opaqueRgbPng = false;
         $sparseRleBmp = false;
+        $correctedBmpRasterSize = null;
         $orientation = 1;
         switch ($signature) {
             case GdImageFormat::Jpeg:
@@ -71,7 +72,7 @@ final class SourceInspector
                 AvifStructure::assertSupported($raw);
                 break;
             case GdImageFormat::Bmp:
-                $sparseRleBmp = BmpStructure::assertComplete($raw, $width, $height);
+                [$sparseRleBmp, $correctedBmpRasterSize] = BmpStructure::assertComplete($raw, $width, $height);
                 break;
         }
 
@@ -88,6 +89,7 @@ final class SourceInspector
             $signature === GdImageFormat::Png && $raw[25] === "\x02",
             $opaqueRgbPng,
             $sparseRleBmp,
+            $correctedBmpRasterSize,
         );
     }
 }

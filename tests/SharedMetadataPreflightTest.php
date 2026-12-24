@@ -68,8 +68,8 @@ test('recognized signatures with unusable metadata fail as processing errors', f
         Assert::assertStringContainsString('Unable to identify consistent image dimensions and format', $error->getMessage());
     }
 })->with([
-    ['BM', 'image/bmp'],
-    ["\xff\xd8\xff", 'image/jpeg'],
-    ["\x89PNG\r\n\x1a\n", 'image/png'],
-    ['RIFF' . pack('V', 4) . 'WEBP', 'image/webp'],
+    'BMP' => ['BM', 'image/bmp'],
+    'JPEG' => ["\xff\xd8\xff", 'image/jpeg'],
+    'PNG' => ["\x89PNG\r\n\x1a\n", 'image/png'],
+    'WebP' => ['RIFF' . pack('V', 4) . 'WEBP', 'image/webp'],
 ]);

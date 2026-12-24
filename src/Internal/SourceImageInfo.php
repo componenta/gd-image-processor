@@ -16,5 +16,6 @@ final readonly class SourceImageInfo
         public bool $rgbPng,
         public bool $opaqueRgbPng = false,
         public bool $sparseRleBmp = false,
+        public ?int $correctedBmpRasterSize = null,
     ) {}
 }
