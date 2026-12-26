@@ -55,6 +55,24 @@ final class ImageGeometryBench
             'lossless' => new ImageProcessingOptions(new GdEncodingOptions('image/webp', lossless: true), ['image/png'], geometry: new ImageGeometryOptions(resize: ImageResize::fit(256, 256))),
             'combined' => new ImageProcessingOptions('image/webp', ['image/png'], geometry: new ImageGeometryOptions(crop: new ImageCrop(0, 0, 512, 512), resize: ImageResize::exact(128, 128))),
         };
+        [$width, $height, $mime] = match ($params['operation']) {
+            'fit', 'crop' => [256, 256, 'image/png'],
+            'cover' => [320, 180, 'image/jpeg'],
+            'lossless' => [256, 256, 'image/webp'],
+            'combined' => [128, 128, 'image/webp'],
+        };
+        $output = $this->processor->process($this->raw, $this->options);
+        $header = getimagesizefromstring($output);
+        if ($header === false || [$header[0], $header[1], $header['mime']] !== [$width, $height, $mime]) {
+            throw new RuntimeException('Unexpected benchmark image dimensions or format.');
+        }
+        $decoded = imagecreatefromstring($output);
+        if ($decoded === false || imagecolorat($decoded, 0, 0) === imagecolorat($decoded, $width - 1, $height - 1)) {
+            throw new RuntimeException('Benchmark geometry must preserve variation in the image.');
+        }
+        if ($params['operation'] === 'crop' && imagecolorat($decoded, 80, 48) !== imagecolorat($image, 80, 48)) {
+            throw new RuntimeException('Benchmark crop must preserve the sampled source pixel.');
+        }
     }
 
     public function benchGeometry(): void
