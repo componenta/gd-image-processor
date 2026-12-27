@@ -6,6 +6,8 @@ namespace Componenta\Image\Gd\Internal;
 
 use Componenta\Image\Processing\Exception\ImageProcessingException;
 
+use function str_ends_with;
+
 /** Check the output envelope; GD's success flag and the size header alone are insufficient. @internal */
 final class EncodedImageStructure
 {

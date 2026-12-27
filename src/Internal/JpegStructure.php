@@ -6,6 +6,10 @@ namespace Componenta\Image\Gd\Internal;
 
 use Componenta\Image\Processing\Exception\ImageProcessingException;
 
+use function str_starts_with;
+use function strpos;
+use function substr;
+
 /** @internal */
 final class JpegStructure
 {

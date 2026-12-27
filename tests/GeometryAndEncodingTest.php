@@ -181,6 +181,41 @@ test('WebP lossless preserves visible colors and transparent regions', function 
         ->and($pixel(20))->toBe(['red' => 20, 'green' => 30, 'blue' => 230, 'alpha' => 0]);
 });
 
+test('lossless WebP expands a truecolor PNG transparency key into alpha samples', function (): void {
+    $processor = new GdProcessor();
+    if (!$processor->supports('image/png', 'image/webp') || !defined('IMG_WEBP_LOSSLESS')) {
+        $this->markTestSkipped('Native lossless WebP unavailable.');
+    }
+    $options = new ImageProcessingOptions(new GdEncodingOptions('image/webp', lossless: true), ['image/png']);
+    $result = $processor->process(geometryAlphaFixture('key'), $options);
+    $decoded = imagecreatefromstring($result);
+
+    expect($decoded)->toBeInstanceOf(GdImage::class);
+    $pixel = static fn(int $x): array => imagecolorsforindex($decoded, imagecolorat($decoded, $x, 4));
+    expect($pixel(4)['alpha'])->toBe(127)
+        ->and($pixel(12))->toBe(['red' => 20, 'green' => 230, 'blue' => 30, 'alpha' => 0])
+        ->and($pixel(20))->toBe(['red' => 20, 'green' => 30, 'blue' => 230, 'alpha' => 0]);
+});
+
+test('re-encoding an opaque indexed PNG preserves its palette pixels', function (): void {
+    $image = imagecreate(2, 1);
+    $sky = imagecolorallocate($image, 10, 125, 240);
+    $sand = imagecolorallocate($image, 220, 180, 95);
+    imagesetpixel($image, 0, 0, $sky);
+    imagesetpixel($image, 1, 0, $sand);
+    $raw = EncodedOutput::capture(static fn(): bool => imagepng($image));
+
+    $result = (new GdProcessor())->process($raw, new ImageProcessingOptions('image/png', ['image/png']));
+    $decoded = imagecreatefromstring($result);
+
+    expect($decoded)->toBeInstanceOf(GdImage::class)
+        ->and(imageistruecolor($decoded))->toBeFalse()
+        ->and(imagecolorsforindex($decoded, imagecolorat($decoded, 0, 0)))
+        ->toBe(['red' => 10, 'green' => 125, 'blue' => 240, 'alpha' => 0])
+        ->and(imagecolorsforindex($decoded, imagecolorat($decoded, 1, 0)))
+        ->toBe(['red' => 220, 'green' => 180, 'blue' => 95, 'alpha' => 0]);
+});
+
 test('encoding and geometry settings reject invalid combinations', function (): void {
     $invalid = [
         fn() => new ImageProcessingOptions(new GdEncodingOptions('image/png', quality: 6), ['image/png']),

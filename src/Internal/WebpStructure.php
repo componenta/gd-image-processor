@@ -6,6 +6,9 @@ namespace Componenta\Image\Gd\Internal;
 
 use Componenta\Image\Processing\Exception\ImageProcessingException;
 
+use function str_starts_with;
+use function substr;
+
 /** Bounded still-image RIFF framing check (RFC 9649, sections 2.3–2.7), not a bitstream validator. @internal */
 final class WebpStructure
 {

@@ -6,6 +6,8 @@ namespace Componenta\Image\Gd\Internal;
 
 use Componenta\Image\Processing\Exception\ImageProcessingException;
 
+use function substr;
+
 /** @internal */
 final class JpegOrientation
 {

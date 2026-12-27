@@ -11,6 +11,8 @@ use Componenta\Image\Metadata\Exception\ImageMetadataExceptionInterface;
 use Componenta\Image\Metadata\ImageSignature;
 use Componenta\Image\Metadata\NativeImageMetadataReader;
 
+use function in_array;
+
 /** Signature preflight, bounded header/structure checks and orientation. @internal */
 final class SourceInspector
 {

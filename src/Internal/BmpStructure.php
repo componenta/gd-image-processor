@@ -6,6 +6,9 @@ namespace Componenta\Image\Gd\Internal;
 
 use Componenta\Image\Processing\Exception\ImageProcessingException;
 
+use function in_array;
+use function substr;
+
 /**
  * Check supported BMP headers, palette and raster bounds before native decoding.
  * The RLE walk checks commands, not reconstructed pixels.

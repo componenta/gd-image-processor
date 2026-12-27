@@ -53,3 +53,26 @@ test('empty actual EXIF is not confused with an absent APP1', function (): void 
     expect(fn() => JpegStructure::inspect(jpegMarkerFixture($segment . $segment)))
         ->toThrow(ImageProcessingException::class, 'Duplicate JPEG EXIF');
 });
+
+test('rejects invalid JPEG framing before decoding pixels', function (string $fixture, string $reason): void {
+    expect(fn () => JpegStructure::inspect($fixture))->toThrow(ImageProcessingException::class, $reason);
+})->with([
+    'absent start marker' => ["\xff\xd9", 'Missing JPEG start marker.'],
+    'no marker after start' => ["\xff\xd8data", 'Invalid JPEG marker boundary.'],
+    'end before scan' => ["\xff\xd8\xff\xd9", 'JPEG end marker precedes image data.'],
+    'incomplete marker length' => ["\xff\xd8\xff\xe0\0", 'Invalid or incomplete JPEG marker.'],
+    'truncated marker code' => [jpegMarkerFixture('', scan: 'scan', tail: "\xff"), 'missing its end marker'],
+    'scan with no end marker' => [jpegMarkerFixture('', scan: 'scan', tail: ''), 'missing its end marker'],
+]);
+
+test('accepts a standalone TEM marker before the first scan', function (): void {
+    expect(JpegStructure::inspect(jpegMarkerFixture("\xff\x01")))->toBeNull();
+});
+
+test('rejects invalid primary TIFF directory metadata with a specific diagnostic', function (string $tiff, string $reason): void {
+    expect(fn () => JpegOrientation::readTiff($tiff))->toThrow(ImageProcessingException::class, $reason);
+})->with([
+    'wrong TIFF signature' => ['II' . pack('vV', 41, 8), 'Invalid JPEG EXIF TIFF header.'],
+    'offset before directory' => ['II' . pack('vV', 42, 4) . str_repeat("\0", 8), 'Invalid JPEG EXIF IFD0 offset.'],
+    'directory entry absent' => ['II' . pack('vVvV', 42, 8, 1, 0), 'Truncated JPEG EXIF IFD0 directory.'],
+]);

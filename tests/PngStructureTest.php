@@ -7,6 +7,7 @@ use Componenta\Image\Gd\GdProcessor;
 use Componenta\Image\Gd\GdEncodingOptions;
 use Componenta\Image\Processing\ImageProcessingOptions;
 use Componenta\Image\Gd\Internal\EncodedOutput;
+use Componenta\Image\Gd\Internal\PngStructure;
 
 function pngStructureFixture(): string
 {
@@ -18,6 +19,24 @@ function processingPngChunk(string $type, string $data): string
 {
     return pack('N', strlen($data)) . $type . $data . hash('crc32b', $type . $data, true);
 }
+
+test('PNG framing requires a complete IHDR immediately after the signature', function (): void {
+    $fixture = pngStructureFixture();
+    expect(fn () => PngStructure::assertSupported(substr($fixture, 0, 32), false))
+        ->toThrow(ImageProcessingException::class, 'Invalid PNG image header.');
+    expect(fn () => PngStructure::assertSupported(substr_replace($fixture, 'TEXT', 12, 4), false))
+        ->toThrow(ImageProcessingException::class, 'Invalid PNG image header.');
+});
+
+test('an opaque 16-bit PNG requires explicit permission to reduce bit depth', function (): void {
+    $fixture = "\x89PNG\r\n\x1a\n" . processingPngChunk('IHDR', pack('NNCCCCC', 1, 1, 16, 2, 0, 0, 0))
+        . processingPngChunk('IDAT', gzcompress("\0" . pack('n3', 0x7654, 0x1234, 0xfefe)))
+        . processingPngChunk('IEND', '');
+
+    expect(PngStructure::assertSupported($fixture, false))->toBeTrue();
+    expect(fn () => PngStructure::assertSupported($fixture, true))
+        ->toThrow(ImageProcessingException::class, 'GD cannot preserve the bit depth of this PNG.');
+});
 
 function processingPngFrameControl(): string
 {

@@ -10,6 +10,9 @@ use Componenta\Image\Processing\ImageProcessingLimits;
 use Componenta\Image\Processing\ImageResizeMode;
 use GdImage;
 
+use function max;
+use function min;
+
 /** Plans geometry before decoding and applies crop/resize in one native operation. @internal */
 final class GdGeometry
 {

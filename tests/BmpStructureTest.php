@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 use Componenta\Image\Gd\GdProcessor;
+use Componenta\Image\Gd\Internal\BmpStructure;
 use Componenta\Image\Processing\Exception\ImageProcessingException;
 use Componenta\Image\Processing\ImageProcessingOptions;
 
@@ -14,6 +15,33 @@ function bmpStructureFixture(int $depth, int $headerSize, int $height, string $p
     $header .= str_repeat("\0", $headerSize - 40);
     return 'BM' . pack('VvvV', $fileSize ?? $offset + strlen($pixels), 0, 0, $offset) . $header . $palette . $pixels;
 }
+
+test('BMP reports distinct header and palette framing errors', function (string $fixture, string $message): void {
+    expect(fn () => BmpStructure::assertComplete($fixture, 5, 1))->toThrow(ImageProcessingException::class, $message);
+})->with([
+    'short file header' => ["BM\0\0", 'Truncated BMP header.'],
+    'unknown DIB header' => [bmpStructureFixture(4, 44, 1, "\0\0\0\0"), 'Unsupported BMP header.'],
+    'truncated supported DIB header' => [substr(bmpStructureFixture(4, 108, 1, "\0\0\0\0"), 0, 60), 'Truncated BMP header.'],
+    'palette larger than the bit depth allows' => [bmpStructureFixture(1, 40, 1, "\0\0\0\0"), 'Invalid BMP palette.'],
+    'pixel offset leaves no palette' => [substr_replace(bmpStructureFixture(4, 40, 1, "\0\0\0\0"), pack('V', 54), 10, 4), 'Invalid BMP palette or pixel offset.'],
+    'unsupported indexed bitfields' => [bmpStructureFixture(4, 108, 1, "\0\0\0\0", compression: 3), 'Unsupported indexed BMP compression.'],
+]);
+
+test('BMP does not compute a raster for nonpositive dimensions', function (int $width, int $height): void {
+    $fixture = bmpStructureFixture(24, 40, 1, str_repeat("\0", 16));
+    expect(fn () => BmpStructure::assertComplete($fixture, $width, $height))
+        ->toThrow(ImageProcessingException::class, 'Invalid BMP raster dimensions.');
+})->with([[0, 1], [1, 0]]);
+
+test('BMP framing permits native decoding of truecolor bitfields', function (): void {
+    $pixels = str_repeat("\0", 12);
+    $masks = pack('V3', 0xf800, 0x07e0, 0x001f);
+    $fixture = bmpStructureFixture(16, 40, 1, $masks . $pixels, compression: 3);
+    $fixture = substr_replace($fixture, pack('V', 66), 10, 4);
+    $fixture = substr_replace($fixture, pack('V', strlen($pixels)), 34, 4);
+
+    expect(BmpStructure::assertComplete($fixture, 5, 1))->toBe([false, null]);
+});
 
 test('BMP rejects top-down RLE before native decoding', function (int $depth, int $header, int $height, int $compression, string $message): void {
     $source = bmpStructureFixture($depth, $header, $height, "\x05\x11\0\x01", $compression);

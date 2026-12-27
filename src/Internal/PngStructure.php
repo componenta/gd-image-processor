@@ -6,6 +6,9 @@ namespace Componenta\Image\Gd\Internal;
 
 use Componenta\Image\Processing\Exception\ImageProcessingException;
 
+use function str_starts_with;
+use function substr;
+
 /** Bounded PNG framing and static-image guard, not a replacement for libpng. @internal */
 final class PngStructure
 {

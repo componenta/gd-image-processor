@@ -9,6 +9,8 @@ use Componenta\Image\Gd\GdEncodingOptions;
 use Componenta\Image\Processing\RgbColor;
 use GdImage;
 
+use function in_array;
+
 /** GD pixel representation and orientation preparation. @internal */
 final class GdImagePreparer
 {

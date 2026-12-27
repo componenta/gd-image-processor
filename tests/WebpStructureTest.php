@@ -72,6 +72,19 @@ function webpStructureContainer(string $chunks): string
     return 'RIFF' . pack('V', strlen($chunks) + 4) . 'WEBP' . $chunks;
 }
 
+test('WebP framing distinguishes an invalid signature from a truncated chunk', function (): void {
+    expect(fn () => WebpStructure::assertStatic('RIFF' . pack('V', 4) . 'WAVE'))
+        ->toThrow(ImageProcessingException::class, 'Invalid WebP container header.');
+    expect(fn () => WebpStructure::assertStatic(webpStructureContainer('VP8 ' . "\x01\x00")))
+        ->toThrow(ImageProcessingException::class, 'Truncated WebP chunk header.');
+});
+
+test('WebP extended animation flag is rejected in the still-image reader', function (): void {
+    $header = webpStructureChunk('VP8X', "\x02" . str_repeat("\0", 9));
+    expect(fn () => WebpStructure::assertStatic(webpStructureContainer($header)))
+        ->toThrow(ImageProcessingException::class, 'Animated WebP is not supported.');
+});
+
 /** Extract one complete still-image bitstream, including its RIFF padding. */
 function webpStructureBitstream(string $raw): string
 {

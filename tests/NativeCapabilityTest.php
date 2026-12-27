@@ -40,6 +40,8 @@ test('native capability checks reject unavailable processing operations in an is
     ['imageflip', 'image/jpeg', 'image/jpeg', false],
     ['exif_read_data', 'image/jpeg', 'image/jpeg', false],
     ['imagesavealpha', 'image/png', 'image/png', false],
+    ['imagecolorset', 'image/png', 'image/png', false],
+    ['imagepalettetotruecolor', 'image/png', 'image/webp', false],
     ['imagecolorallocate', 'image/png', 'image/jpeg', false],
     ['exif_read_data', 'image/png', 'image/png', true],
     ['imagecolorallocate', 'image/jpeg', 'image/jpeg', true],
@@ -67,3 +69,41 @@ test('disabled resampling does not prohibit crop or identity geometry', function
     expect(proc_close($process))->toBe(0);
     expect(json_decode($stdout, true, flags: JSON_THROW_ON_ERROR))->toBe([true, $outcome]);
 })->with([['crop', 'success'], ['identity', 'success'], ['resize', 'processing-error']]);
+
+test('missing native pixel copying fails an explicit crop without invalidating the codec pair', function (): void {
+    if (!function_exists('proc_open')) {
+        $this->markTestSkipped('Process creation is unavailable.');
+    }
+    $raw = disabledNativeFixture('image/png');
+    $process = proc_open([
+        PHP_BINARY, '-d', 'disable_functions=imagecopy', __DIR__ . '/fixtures/disabled-native.php',
+        'image/png', 'image/png', base64_encode($raw), 'crop',
+    ], [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes);
+    expect(is_resource($process))->toBeTrue();
+    fclose($pipes[0]);
+    $stdout = stream_get_contents($pipes[1]);
+    $stderr = stream_get_contents($pipes[2]);
+    fclose($pipes[1]);
+    fclose($pipes[2]);
+    expect($stderr)->toBe('')
+        ->and(proc_close($process))->toBe(0)
+        ->and(json_decode($stdout, true, flags: JSON_THROW_ON_ERROR))->toBe([true, 'processing-error']);
+});
+
+test('native GD error results are classified through the processor API', function (): void {
+    if (!function_exists('proc_open')) {
+        $this->markTestSkipped('Process creation is unavailable.');
+    }
+    $process = proc_open([PHP_BINARY, __DIR__ . '/fixtures/native-gd-failures.php'],
+        [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes);
+    expect($process)->toBeResource();
+    fclose($pipes[0]);
+    $stdout = stream_get_contents($pipes[1]);
+    $stderr = stream_get_contents($pipes[2]);
+    fclose($pipes[1]);
+    fclose($pipes[2]);
+
+    expect(proc_close($process))->toBe(0, $stderr . $stdout)
+        ->and($stderr)->toBe('')
+        ->and($stdout)->toBe("GD failures classified.\n");
+});

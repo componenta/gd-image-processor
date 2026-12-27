@@ -29,3 +29,10 @@ test('an AVIF output with metadata but without image data is incomplete', functi
     expect(fn() => EncodedImageStructure::assertComplete($encoded, GdImageFormat::Avif))
         ->toThrow(ImageProcessingException::class, 'missing its metadata or image data');
 });
+
+test('output validation rejects a missing WebP envelope and an unsupported BMP encoder', function (): void {
+    expect(fn () => EncodedImageStructure::assertComplete('RIFF', GdImageFormat::Webp))
+        ->toThrow(ImageProcessingException::class, 'Encoded WebP does not match its declared size.');
+    expect(fn () => EncodedImageStructure::assertComplete('BM', GdImageFormat::Bmp))
+        ->toThrow(ImageProcessingException::class, 'Unsupported encoding format.');
+});
